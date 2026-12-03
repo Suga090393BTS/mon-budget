@@ -439,7 +439,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v41 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v42 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1340,7 +1340,7 @@ function renderNav(){
 function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
-  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
+  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
   m.innerHTML=v();
   updateTop();
   if(UI.tab==="dash") drawBars("barsDash");
@@ -1492,7 +1492,7 @@ function viewDash(){
     ${parBanque}
     ${caches.length?`<div class="muted" style="font-size:11.5px;margin-top:9px">🚫 Masqué${caches.length>1?"s":""} : ${caches.map(a=>a.emoji+" "+escH(a.name)+bqPoint(a)).join(", ")} — ✏️ Organiser pour ${caches.length>1?"les":"le"} réafficher.</div>`:""}`}
     <div class="muted" style="font-size:12px;margin-top:10px">💡 Première utilisation : recale chaque compte sur ton solde réel dans Réglages (1 clic par compte).</div>
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('abos')">🔁 Mes abonnements</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>
   ${courbeHTML(dispo)}
   ${caisseRappel}
   ${dettesResumeHTML()}
@@ -3730,6 +3730,34 @@ function viewAnnee(){ const y=anVu(), B=bilanAnnee(), fl=B.fl, n=new Date(), enC
 /* tableau de bord, en janvier : le bilan de l'année qui vient de finir */
 function anneePreteHTML(){ const d=new Date(), y=d.getFullYear()-1; if(d.getMonth()!==0||!dansAnnee(y,()=>txOfMonth("all").length)) return "";
   return `<div class="card"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center"><div class="em">🎉</div><div class="it" style="flex:1"><b>Ton année ${y} est prête</b><div class="muted" style="font-size:12px">Ce que tu as gagné, dépensé, mis de côté, mois par mois.</div></div><button class="btn sm" style="width:auto" onclick="UI.year=${y};go('annee')">Voir</button></div></div>`; }
+/* ---------- Mes abonnements (page « abos ») ----------
+   Ce que le détective de l'Analyse repère (Analyste.run("all").abonnements : un paiement à venir qui se répète, un
+   prélèvement, ou le même prix chaque mois dans une catégorie d'abonnement), en un écran : par mois, par an, le prochain.
+   En janvier et février, l'année compte trop peu de mois : on y ajoute ceux de l'année d'avant payés il y a moins de 2 mois. */
+function listeAbos(){ const cle=x=>x.cat+SEP+x.sub+SEP+(x.nom||"").toLowerCase(), L=Analyste.run("all").abonnements.slice(), vus=new Set(L.map(cle));
+  const n=new Date(), y=anVu();
+  if(y===n.getFullYear()&&n.getMonth()<2){ const lim=addDays(todayISO(),-62);
+    dansAnnee(y-1,()=>Analyste.run("all").abonnements).forEach(x=>{ if(!vus.has(cle(x))&&(x.der||"")>=lim){ vus.add(cle(x)); L.push(x); } }); }
+  return L.sort((a,b)=>b.parMois-a.parMois); }
+function viewAbos(){ const L=listeAbos(), tot=L.reduce((a,x)=>a+x.parMois,0);
+  const leger=L.filter(x=>x.niv==="plaisir"||x.niv==="evitable"), totL=leger.reduce((a,x)=>a+x.parMois,0);
+  const sansRappel=L.filter(x=>!x.prevu);
+  if(!L.length) return `<div class="pagehead">🔁 Mes abonnements</div><div class="card"><div class="muted" style="font-size:13px">Je n'ai pas encore repéré d'abonnement. Il faut le même libellé payé au moins deux mois, ou un paiement qui se répète dans « À venir ».</div>
+    <div style="margin-top:10px"><button class="btn sm" style="width:auto" onclick="go('avenir')">➕ Prévoir un paiement qui revient</button></div></div><button class="btn ghost sm" onclick="go('dash')">← Tableau de bord</button>`;
+  const ligne=x=>`<div class="lg" style="align-items:center"><div class="g"><b>${escH(x.nom||"—")}</b> ${nivEmo(x.niv)}
+      <div class="muted" style="font-size:11px">${[lblCS(x.cat,x.sub),x.prochain?"📅 prochain le "+frDate(x.prochain):x.der?"dernier le "+frDate(x.der):"",x.prevu?"":"🔎 repéré dans tes opérations"].filter(Boolean).join(" · ")}</div></div>
+    <div class="d"><b>${eur(x.parMois)}</b><span class="muted" style="font-size:11px">/mois</span><div class="muted" style="font-size:11px">${eur(x.parMois*12)}/an</div></div></div>`;
+  return `<div class="pagehead">🔁 Mes abonnements</div>
+  <div class="hero"><div class="l">Tous les mois</div><div class="v">${eur(tot)}</div>
+    <div class="x">${L.length} abonnement${L.length>1?"s":""} ou prélèvement${L.length>1?"s":""} · <b>${eur(tot*12)}</b> par an</div></div>
+  ${totL>0.005?`<div class="card" style="border-left:5px solid var(--warn)"><div style="font-size:13.5px">🎈 Dont <b>${eur(totL)}</b> par mois en plaisir ou évitable (${leger.length}), soit <b class="neg">${eur(totL*12)}</b> par an.</div>
+    <div class="muted" style="font-size:12px;margin-top:4px">${leger.slice(0,4).map(x=>escH(x.nom||"—")).join(", ")}${leger.length>4?"…":""}</div></div>`:""}
+  <div class="card"><h2>📋 La liste <span class="tag">${L.length}</span></h2>
+    <div class="muted" style="font-size:12px;margin-bottom:4px">Du plus cher au moins cher. Un abonnement payé à l'année ou au trimestre est ramené à son prix par mois.</div>
+    ${L.map(ligne).join("")}</div>
+  ${sansRappel.length?`<div class="card"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center;flex-wrap:wrap"><div class="em">💡</div><div class="it" style="flex:1;min-width:160px"><b>${sansRappel.length} ${sansRappel.length>1?"ne sont pas prévus":"n'est pas prévu"} dans « À venir »</b><div class="muted" style="font-size:12px">${sansRappel.slice(0,4).map(x=>escH(x.nom||"—")).join(", ")}${sansRappel.length>4?"…":""}. Ajoute-les en paiement qui se répète : ils compteront dans ta prévision et tu auras un rappel.</div></div><button class="btn sm" style="width:auto" onclick="go('avenir')">Prévoir</button></div></div>`:""}
+  <div class="muted" style="font-size:11.5px;margin:0 2px 12px">Un abonnement est repéré quand un paiement qui se répète est prévu dans « À venir », ou quand le même libellé revient chaque mois dans tes opérations de ${anVu()}. Le niveau (🔒 🧷 🎈 ✂️) vient de « Classer mes dépenses ». Les achats qui reviennent souvent sans être des abonnements sont dans Budget → 🔎 Analyse.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('dash')">← Tableau de bord</button><button class="btn ghost sm" style="width:auto" onclick="ouvrirBudget('analyse')">🔎 Voir l'analyse</button><button class="btn ghost sm" style="width:auto" onclick="go('besoins')">🧭 Classer mes dépenses</button></div>`; }
 function viewRapport(){
   const m = UI.month==="all" ? moisRef() : UI.month;
   const fl=flowOf(m), split=depByBesoin(m), bal=computeBalances();
