@@ -434,7 +434,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v37 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v38 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1631,8 +1631,8 @@ function viewSaisie(){
   const t=UI.type;
   const esp=espPanelHTML(e.esp);   /* détail billets/pièces, aussi à la modification (pré-rempli avec ce qui avait été saisi) */
   const common=`<div class="row2">
-      <div class="field"><label>Montant (€)</label><input id="fMontant" type="number" inputmode="decimal" step="0.01" placeholder="0,00" value="${e.montant?Math.abs(e.montant):''}"></div>
-      <div class="field"><label>Date</label><input id="fDate" type="date" value="${e.date||todayISO()}"></div></div>`;
+      <div class="field"><label>Montant (€)</label><input id="fMontant" type="number" inputmode="decimal" step="0.01" placeholder="0,00" value="${e.montant?Math.abs(e.montant):''}" oninput="envHint()"></div>
+      <div class="field"><label>Date</label><input id="fDate" type="date" value="${e.date||todayISO()}" onchange="envHint()"></div></div>`;
   let body;
   if(t==="tr"){
     body=common+`
@@ -1657,6 +1657,7 @@ function viewSaisie(){
         <div class="field"><label>Catégorie</label><select id="fCat" onchange="onCatChange()">${catOptions(e.categorie,t)}</select></div>
         <div class="field"><label id="fSubLbl">${catGenre(e.categorie)==="argent"?"Personne":"Sous-catégorie"}</label><select id="fSub" onchange="onSubChange()">${subOptions(e.categorie,e.sousCategorie,true)}</select></div></div>
       <div id="catHint" class="muted" style="font-size:12px;margin:-6px 0 12px;display:none"></div>
+      <div id="envHint" style="font-size:12.5px;margin:-4px 0 12px;display:none"></div>
       <div id="aRendre" style="display:none"></div>
       <div class="row2">
         <div class="field"><label>Compte</label>${selBq(`<select id="fCompte" onchange="onCompteChange()">${acctOptions(compteSel)}</select>`)}</div>
@@ -1697,6 +1698,31 @@ function setType(t){
   UI.type=t; render();
 }
 function onCatChange(){ const c=document.getElementById("fCat").value, ss=document.getElementById("fSub"); ss.innerHTML=subOptions(c,"",true); ss.dataset.prev=""; catHint(); }
+/* ---------- Alerte d'enveloppe à la saisie ----------
+   Sous la catégorie d'une dépense : où en est l'enveloppe (et la sous-catégorie si elle a sa limite) le mois de la date
+   saisie, et ce qu'il restera après ce montant. Vert, orange à partir de 80 %, rouge si ça dépasse. Rien sans limite. */
+function envEtat(cat,sub,date,montant,sansId){ const c=catObj(cat), mo=monthOf(date), y=anDe(date);
+  if(!c||genreDe(c)!=="depense"||mo==null||!y) return [];
+  const det=depNettes(dansAnnee(y,()=>txOfMonth(mo)).filter(t=>t.id!==sansId)), d=det[cat]||{tot:0,subs:{}}, m=Math.max(0,+montant||0), out=[];
+  const une=(nom,lim,fait)=>{ if(!(lim>0)) return; const apres=fait+m, reste=Math.round((lim-apres)*100)/100;
+    out.push({nom,lim,fait,apres,reste,niveau:reste<-0.005?"rouge":apres/lim>=0.8?"orange":"vert",dejaDepasse:fait>lim+0.005}); };
+  une(cat,catPlafond(c),d.tot); if(sub) une(cat+" / "+sub,subPlafond(c,sub),d.subs[sub]||0);
+  return out; }
+function envHint(){ const h=document.getElementById("envHint"), cs=document.getElementById("fCat"); if(!h) return;
+  const cache=()=>{ h.style.display="none"; h.innerHTML=""; };
+  if(!cs||UI.type!=="dep") return cache();
+  const date=(document.getElementById("fDate")||{}).value||todayISO(), m=parseFloat(String((document.getElementById("fMontant")||{}).value||"").replace(",","."))||0;
+  const sub=(document.getElementById("fSub")||{}).value||"", L=envEtat(cs.value,sub==="__new__"?"":sub,date,m,UI.edit&&UI.edit.id);
+  if(!L.length) return cache();
+  const n=new Date(), quand=MONTHS[monthOf(date)]+(anDe(date)===n.getFullYear()?"":" "+anDe(date));
+  h.innerHTML=L.map(e=>{ const coul=e.niveau==="rouge"?"var(--neg)":e.niveau==="orange"?"var(--warn)":"var(--pos)", pct=Math.min(100,Math.max(0,e.apres/e.lim*100));
+    const txt=e.niveau==="rouge"?(m>0?(e.dejaDepasse?`🚨 Enveloppe déjà dépassée : avec cette dépense, <b>${eur(-e.reste)}</b> au-dessus`:`🚨 Avec cette dépense, tu dépasses de <b>${eur(-e.reste)}</b>`):`🚨 Enveloppe dépassée de <b>${eur(-e.reste)}</b>`)
+      :m>0?`${e.niveau==="orange"?"⚠️":"✅"} Après cette dépense, il te restera <b>${eur(e.reste)}</b>`:`${e.niveau==="orange"?"⚠️":"🎯"} Il te reste <b>${eur(e.reste)}</b>`;
+    return `<div style="padding:8px 11px;border-radius:14px;background:var(--surface-2);border-left:4px solid ${coul};margin-bottom:6px">
+      <div style="color:${coul};font-weight:650">${txt}</div>
+      <div class="muted" style="font-size:11.5px;margin:2px 0 5px">${escH(e.nom)} · ${eur(e.fait)} dépensés sur ${eur(e.lim)} en ${quand}</div>
+      <div style="height:6px;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:${pct}%;background:${coul}"></div></div></div>`; }).join("");
+  h.style.display="block"; }
 /* sous la catégorie : ce que ça va faire (remboursement d'une enveloppe, argent avec une personne) */
 function catHint(){ const h=document.getElementById("catHint"), cs=document.getElementById("fCat"); if(!h||!cs) return;
   const c=cs.value, g=catGenre(c), ent=UI.type==="ent", lbl=document.getElementById("fSubLbl");
@@ -1710,7 +1736,7 @@ function catHint(){ const h=document.getElementById("catHint"), cs=document.getE
   else if(c&&g==="paye"&&!ent) txt=`⚠️ <b>Paye</b> en dépense : ce montant ne comptera ni comme dépense ni comme paye. Choisis plutôt une enveloppe.`;
   else if(g==="argent") txt=ent?`🤝 <b>Argent</b> qu'on te donne ou qu'on te rend : choisis la personne. Ce n'est pas ta paye.`
                                :`🤝 <b>Argent</b> que tu donnes ou que tu rends : choisis la personne. Ce n'est pas une dépense d'enveloppe.`;
-  h.innerHTML=txt; h.style.display=txt?"":"none"; aRendreMaj(); }
+  h.innerHTML=txt; h.style.display=txt?"":"none"; aRendreMaj(); envHint(); }
 /* Entrée d'Argent (quelqu'un te donne de l'argent) : « Je dois le rendre ? » tout de suite.
    Oui = la dette « je dois » est créée avec l'opération (À venir → 🤝 Dettes) ; non = un don. UI.aRendre : null (pas encore répondu), true, false.
    Aussi à la modification d'une entrée rattachée à rien (sans fenêtre si on ne répond pas) ; jamais quand elle l'est déjà (↩️ On m'a rendu). */
@@ -1778,7 +1804,7 @@ function rembNouvelleLigne(){ const v=id=>{ const el=document.getElementById(id)
   UI.type="ent"; render(); window.scrollTo(0,0); toast("↩️ Nouvelle ligne : ta dépense reste telle quelle"); }
 /* « ➕ Nouvelle personne… » : on l'ajoute aux sous-catégories de la catégorie Argent */
 async function onSubChange(){ const ss=document.getElementById("fSub"), cs=document.getElementById("fCat"); if(!ss||!cs) return;
-  if(ss.value!=="__new__"){ ss.dataset.prev=ss.value; aRendreMaj(); return; }
+  if(ss.value!=="__new__"){ ss.dataset.prev=ss.value; aRendreMaj(); envHint(); return; }
   const prev=ss.dataset.prev!=null?ss.dataset.prev:((UI.edit&&UI.edit.categorie===cs.value&&UI.edit.sousCategorie)||"");
   const c=catObj(cs.value), nom=((await demanderTexte("Nom de la personne :","",{oui:"Ajouter"})||"")+"").replace(/,/g," ").replace(/\s+/g," ").trim();   /* pas de virgule : elle sépare les personnes dans Réglages */
   if(!c||!nom){ ss.innerHTML=subOptions(cs.value,prev,true); aRendreMaj(); return; }   /* annulé : on remet la personne d'avant */
