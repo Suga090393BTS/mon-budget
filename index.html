@@ -182,6 +182,11 @@ body.calc-ouverte .toast{bottom:calc(min(370px,55vh) + var(--navh,0px) + 14px)}
 .field input,.field select,.field textarea{width:100%;font:inherit;padding:12px 14px;border-radius:16px;
   border:1px solid var(--line);background:var(--field);color:var(--text);box-shadow:var(--shadow-s)}
 .field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+/* iPhone : avec l'apparence du système, Safari impose box-sizing:content-box à un champ date ou heure (30 px de trop en
+   largeur : il sort de sa colonne ou de la carte ; 5 px de trop en hauteur). Sans elle, vide, il s'aplatirait : d'où la hauteur minimale d'une ligne.
+   Règle à part : un pseudo-élément propre à Safari ferait ignorer toute la règle aux autres navigateurs. */
+.field input[type=date],.field input[type=time]{-webkit-appearance:none;appearance:none}
+.field input[type=date]::-webkit-date-and-time-value,.field input[type=time]::-webkit-date-and-time-value{min-height:1.45em}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
 .seg{display:flex;background:var(--surface-2);border:1px solid var(--liseret);border-radius:999px;padding:4px;gap:4px;margin-bottom:15px}
 .seg button{flex:1;border:none;background:none;padding:10px 6px;border-radius:999px;font:inherit;font-weight:700;
@@ -434,7 +439,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v39 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v40 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
