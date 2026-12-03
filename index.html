@@ -420,7 +420,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v34 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v35 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1421,6 +1421,7 @@ function viewDash(){
     <div class="x">${comptesDispo().map(a=>escH(a.name)+bqPoint(a)).join(" + ")||"—"} · Patrimoine total : ${eur0(patrimoine)}</div></div>
   ${previsionHTML(dispo)}
   ${bilanPretHTML()}
+  ${sauvegardeRappelHTML()}
   <div class="card"><h2>🏦 Mes comptes <button class="btn ghost sm" style="margin-left:auto;width:auto" onclick="orgComptes()">${UI.orgComptes?"✔️ Terminé":"✏️ Organiser"}</button></h2>
     ${UI.orgComptes?organiserComptesHTML():`<div class="grid accts">${cards||'<div class="muted" style="font-size:12.5px">Aucun compte affiché. Clique ✏️ Organiser.</div>'}</div>
     ${parBanque}
@@ -4226,6 +4227,7 @@ function viewReglages(){
       <button class="btn sm" style="width:auto" onclick="sauvegardeJSON()">⬇️ Sauvegarder tout</button>
       <button class="btn ghost sm" onclick="document.getElementById('jsonInput').click()">⬆️ Restaurer une sauvegarde</button>
     </div>
+    <div class="muted" style="font-size:12px;margin-top:8px">💾 ${sauvegardeTexte()}. Au bout de ${SAUV_JOURS} jours, le tableau de bord te le rappelle.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
       <button class="btn ghost sm" onclick="document.getElementById('fileInput').click()">⬆️ Importer un CSV</button>
       <button class="btn ghost sm" onclick="exportCSV()">⬇️ Exporter en CSV (opérations)</button>
@@ -4355,7 +4357,22 @@ function sauvegardeJSON(){
   a.download="mon-budget-sauvegarde-"+todayISO()+".json"; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
   toast("Sauvegarde téléchargée 💾");
+  DB.prefs.sauvegardeLe=todayISO(); try{ localStorage.removeItem("mb-sauv-plustard"); }catch(e){}   /* après le fichier : il garde la date d'avant */
+  save(); render();
 }
+/* ---------- Rappel de sauvegarde (tableau de bord) ----------
+   DB.prefs.sauvegardeLe = jour de la dernière « Sauvegarder tout », partagé entre appareils (une sauvegarde contient tout).
+   Au bout de SAUV_JOURS jours, ou jamais faite : une carte sur le tableau de bord. « Plus tard » la cache 7 jours sur cet appareil. */
+const SAUV_JOURS=30;
+function sauvegardeAge(){ const d=pref("sauvegardeLe"); return d&&d.length===10?Math.round((new Date(todayISO())-new Date(d))/864e5):null; }
+function sauvegardeTexte(){ const n=sauvegardeAge(); return n==null?"Tu n'as encore jamais fait de sauvegarde":n<=0?"Dernière sauvegarde : aujourd'hui":n===1?"Dernière sauvegarde : hier":"Dernière sauvegarde il y a "+n+" jours ("+frDate(pref("sauvegardeLe")).slice(0,5)+")"; }
+function sauvegardePlusTard(){ try{ localStorage.setItem("mb-sauv-plustard",addDays(todayISO(),7)); }catch(e){} render(); toast("D'accord, je te le redis dans une semaine"); }
+function sauvegardeRappelHTML(){ const n=sauvegardeAge(); if(n!=null&&n<SAUV_JOURS) return "";
+  if(!(DB.transactions||[]).some(t=>!String(t.id||"").startsWith("seed"))) return "";   /* rien de saisi : rien à perdre */
+  let pt=null; try{ pt=localStorage.getItem("mb-sauv-plustard"); }catch(e){}
+  if(pt&&todayISO()<pt) return "";
+  return `<div class="card" style="border:1px solid var(--warn)"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center;flex-wrap:wrap"><div class="em">💾</div><div class="it" style="flex:1;min-width:150px"><b>${sauvegardeTexte()}</b><div class="muted" style="font-size:12px">Un fichier avec toutes tes données, à garder dans tes mails ou sur iCloud, au cas où.</div></div>
+    <div style="display:flex;gap:8px"><button class="btn sm" style="width:auto" onclick="sauvegardeJSON()">Sauvegarder</button><button class="btn ghost sm" style="width:auto" onclick="sauvegardePlusTard()">Plus tard</button></div></div></div>`; }
 async function restaurerJSON(texte,nomFichier){
   let paquet; try{ paquet=JSON.parse(texte); }catch(e){ toast("Ce fichier n'est pas une sauvegarde 🤔"); return; }
   const d=(paquet&&paquet.data)||((paquet&&Array.isArray(paquet.transactions))?paquet:null);
