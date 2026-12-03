@@ -387,6 +387,19 @@ input.coul{width:44px;height:38px;padding:2px 3px;border-radius:999px;border:1px
 #authOverlay{position:fixed;inset:0;z-index:200;background:linear-gradient(135deg,var(--bg-a) 0%,var(--bg-b) 48%,var(--bg-c) 100%);
   display:none;align-items:center;justify-content:center;padding:22px}
 #authOverlay.show{display:flex}
+/* code à l'ouverture : au-dessus de tout, opaque */
+#codeOverlay{position:fixed;inset:0;z-index:1000;background:linear-gradient(135deg,var(--bg-a) 0%,var(--bg-b) 48%,var(--bg-c) 100%);
+  display:none;align-items:center;justify-content:center;padding:22px;overflow:auto}
+#codeOverlay.show{display:flex}
+.codepts{display:flex;gap:14px;justify-content:center;margin:16px 0 6px}
+.codepts i{display:block;width:15px;height:15px;border-radius:50%;border:2px solid var(--accent)}
+.codepts i.on{background:var(--accent)}
+.codemsg{min-height:20px;font-size:12.5px;font-weight:650;color:var(--neg);margin-bottom:10px}
+.codepad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:250px;margin:0 auto}
+.codepad button{height:56px;border-radius:18px;border:1px solid var(--liseret);background:var(--surface-2);color:var(--text);font-size:22px;font-weight:700;cursor:pointer;font-family:inherit}
+.codepad button:active{background:var(--accent);color:#fff}
+.codepad button.vide{visibility:hidden}
+.codelien{background:none;border:0;color:var(--muted);font-size:12.5px;text-decoration:underline;cursor:pointer;margin-top:14px;font-family:inherit}
 .authcard{background:var(--surface);border:1px solid var(--liseret);border-radius:26px;box-shadow:var(--shadow);padding:26px 22px;width:100%;max-width:380px;text-align:center;
   -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 .authcard .authlogo{font-size:42px}
@@ -415,12 +428,13 @@ setTimeout(function(){
 </head>
 <body>
 <div id="authOverlay"></div>
+<div id="codeOverlay"></div>
 <div class="app">
   <div class="topbar">
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v35 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v36 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -4213,6 +4227,7 @@ function viewReglages(){
       <div class="field"><label>« À venir bientôt » : jours à l'avance</label><input type="number" min="1" max="365" step="1" value="${pref('tdbJours')}" onchange="setPref('tdbJours',Math.min(365,Math.max(1,parseInt(this.value)||30)))"></div>
       <div class="field"><label>Nombre max de paiements affichés</label><input type="number" min="1" max="30" step="1" value="${pref('tdbNb')}" onchange="setPref('tdbNb',Math.min(30,Math.max(1,parseInt(this.value)||5)))"></div></div>
     <div class="field" style="margin:0"><label>Saisie : catégories proposées pour un libellé (les plus notées en premier)</label><input type="number" min="1" max="6" step="1" value="${pref('nbSugg')}" onchange="setPref('nbSugg',Math.min(6,Math.max(1,parseInt(this.value)||3)))"></div></div>
+  ${codeCarteHTML()}
   <div class="card"><h2>☁️ Synchronisation</h2>
     ${ sb && SB_USER
       ? `<div class="muted" style="font-size:13px;margin-bottom:10px">Connectée en tant que <b style="color:var(--text)">${SB_USER.email}</b>.<br>Tes données sont synchronisées dans le cloud ${syncState==="error"?'<span class="neg">(⚠️ dernière synchro en erreur)</span>':'✅'} et partagées entre tous tes appareils.</div>
@@ -4608,10 +4623,90 @@ function donneesWidgets(){
       patrimoine:DB.accounts.filter(a=>a.active).reduce((s,a)=>s+(bal[a.id]||0),0),comptes},
     avenir:{jours,liste}};
 }
+/* ===================== CODE À L'OUVERTURE ===================== */
+/* Un code à 4 chiffres demandé à l'ouverture, et au retour après CODE_VEILLE passées en arrière-plan. Propre à l'appareil :
+   localStorage["mb-code"] = {sel, h} (empreinte SHA-256, jamais le code). Il ferme la porte de l'app, il ne chiffre pas
+   les données. Code oublié : le mot de passe du compte (le même compte que celui de l'appareil) le retire. */
+const CODE_CLE="mb-code", CODE_BLOQ="mb-code-bloque", CODE_VEILLE=5*60*1000, CODE_ESSAIS=5;
+var CODE={mode:null,saisi:"",premier:"",erreurs:0,msg:"",cacheA:0};
+const CODE_PIN=["ouvrir","actuel-retirer","actuel-changer","nouveau1","nouveau2"];
+function codeLire(){ try{ const c=JSON.parse(localStorage.getItem(CODE_CLE)||"null"); return c&&c.h&&c.sel?c:null; }catch(e){ return null; } }
+async function codeHash(pin,sel){ const txt=sel+":"+pin;
+  try{ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(txt)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
+  catch(e){ let h=5381; for(const ch of txt) h=((h*33)^ch.charCodeAt(0))>>>0; return "x"+h.toString(16); } }
+function codeBloque(){ let t=0; try{ t=+localStorage.getItem(CODE_BLOQ)||0; }catch(e){} return Math.max(0,Math.ceil((t-Date.now())/1000)); }
+function codeOuvrir(mode){ CODE.mode=mode; CODE.saisi=""; CODE.msg=""; if(mode==="nouveau1") CODE.premier="";
+  const o=document.getElementById("codeOverlay"); if(!o) return; o.classList.add("show"); codeDessiner(); }
+function codeFermer(){ CODE.mode=null; CODE.saisi=""; CODE.premier=""; CODE.msg=""; const o=document.getElementById("codeOverlay"); if(o){ o.classList.remove("show"); o.innerHTML=""; } }
+function codeDessiner(){ const o=document.getElementById("codeOverlay"); if(!o||!CODE.mode) return;
+  const tete=`<div class="authlogo"><span class="logo-piece" aria-hidden="true"></span></div>`;
+  if(CODE.mode==="oubli"){ const u=SB_USER&&SB_USER.email, connu=!!(SB_USER||syncLu().user);
+    o.innerHTML=`<div class="authcard">${tete}<h2>Code oublié</h2>
+      ${!sb?`<p>Il faut internet pour vérifier que c'est bien toi. Réessaie quand tu as du réseau.</p>`
+        :!connu?`<p>Cet appareil n'a jamais été connecté à ton compte : rien ne permet de vérifier que c'est toi.</p>`
+        :`<p>Entre le mot de passe de ton compte Mon budget : le code sera retiré de cet appareil.</p>
+        <div style="text-align:left">${u?"":`<div class="field"><label>E-mail</label><input id="codeEmail" type="email" inputmode="email" autocomplete="username"></div>`}
+        <div class="field"><label>Mot de passe${u?" de "+escH(u):""}</label><input id="codePwd" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')codeOubliValider()"></div></div>
+        <div class="codemsg">${escH(CODE.msg)}</div>
+        <button class="btn" id="codeOubliBtn" onclick="codeOubliValider()">Retirer le code</button>`}
+      <div><button class="codelien" onclick="codeOuvrir('ouvrir')">← Revenir au code</button></div></div>`;
+    const c=document.getElementById(u?"codePwd":"codeEmail"); if(c) c.focus(); return; }
+  const titre={ouvrir:"Entre ton code","actuel-retirer":"Entre ton code actuel","actuel-changer":"Entre ton code actuel",nouveau1:"Choisis un code à 4 chiffres",nouveau2:"Retape-le pour confirmer"}[CODE.mode];
+  const att=codeBloque(), msg=att?`Trop d'essais : attends ${att} s`:CODE.msg;
+  const t=d=>`<button onclick="codeTouche('${d}')">${d}</button>`;
+  o.innerHTML=`<div class="authcard">${tete}<h2>${titre}</h2>
+    <div class="codepts">${[0,1,2,3].map(i=>`<i class="${i<CODE.saisi.length?"on":""}"></i>`).join("")}</div>
+    <div class="codemsg">${escH(msg)}</div>
+    <div class="codepad">${[1,2,3,4,5,6,7,8,9].map(t).join("")}<button class="vide" tabindex="-1"></button>${t(0)}<button onclick="codeEffacer()" aria-label="Effacer">⌫</button></div>
+    ${CODE.mode==="ouvrir"?`<div><button class="codelien" onclick="codeOuvrir('oubli')">Code oublié ?</button></div>`:`<div><button class="codelien" onclick="codeFermer()">Annuler</button></div>`}</div>`;
+  if(att) setTimeout(()=>{ if(CODE.mode&&CODE.mode!=="oubli") codeDessiner(); },1000); }
+function codeEffacer(){ if(CODE_PIN.includes(CODE.mode)){ CODE.saisi=CODE.saisi.slice(0,-1); CODE.msg=""; codeDessiner(); } }
+function codeTouche(d){ if(!CODE_PIN.includes(CODE.mode)||codeBloque()||CODE.saisi.length>=4) return;
+  CODE.saisi+=d; CODE.msg=""; codeDessiner(); if(CODE.saisi.length===4) setTimeout(codeValider,130); }
+async function codeValider(){ const m=CODE.mode, pin=CODE.saisi; if(!CODE_PIN.includes(m)||pin.length!==4) return;
+  if(m==="nouveau1"){ CODE.premier=pin; CODE.mode="nouveau2"; CODE.saisi=""; return codeDessiner(); }
+  if(m==="nouveau2"){
+    if(pin!==CODE.premier){ CODE.mode="nouveau1"; CODE.saisi=""; CODE.premier=""; CODE.msg="Les deux codes sont différents : recommence"; return codeDessiner(); }
+    const sel=Math.random().toString(36).slice(2)+Date.now().toString(36);
+    try{ localStorage.setItem(CODE_CLE,JSON.stringify({sel,h:await codeHash(pin,sel)})); }catch(e){ codeFermer(); toast("Impossible d'enregistrer le code sur cet appareil"); return; }
+    codeFermer(); render(); toast("🔒 Code enregistré sur cet appareil"); return; }
+  const c=codeLire(); if(!c){ codeFermer(); return; }
+  if(await codeHash(pin,c.sel)===c.h){ CODE.erreurs=0; try{ localStorage.removeItem(CODE_BLOQ); }catch(e){}
+    if(m==="ouvrir"){ codeFermer(); return; }
+    if(m==="actuel-changer") return codeOuvrir("nouveau1");
+    try{ localStorage.removeItem(CODE_CLE); }catch(e){} codeFermer(); render(); toast("🔓 Code retiré de cet appareil"); return; }
+  CODE.erreurs++; CODE.saisi=""; CODE.msg="Code incorrect";
+  if(CODE.erreurs>=CODE_ESSAIS){ CODE.erreurs=0; try{ localStorage.setItem(CODE_BLOQ,String(Date.now()+30000)); }catch(e){} }
+  codeDessiner(); }
+/* code oublié : le mot de passe du compte, et seulement celui du compte de cet appareil */
+async function codeOubliValider(){ const btn=document.getElementById("codeOubliBtn"), pwd=(document.getElementById("codePwd")||{}).value||"";
+  const email=SB_USER?SB_USER.email:((document.getElementById("codeEmail")||{}).value||"").trim(), attendu=SB_USER?SB_USER.id:syncLu().user;
+  if(!sb||!attendu||!email||!pwd){ CODE.msg="Entre ton mot de passe"; return codeDessiner(); }
+  if(btn){ btn.disabled=true; btn.textContent="Vérification…"; }
+  try{ const {data,error}=await sb.auth.signInWithPassword({email,password:pwd}); if(error) throw error;
+    if(!data.user||data.user.id!==attendu){ if(!SB_USER){ try{ await sb.auth.signOut(); }catch(e){} } throw new Error("autre compte"); }
+    try{ localStorage.removeItem(CODE_CLE); localStorage.removeItem(CODE_BLOQ); }catch(e){}
+    const etait=!!SB_USER; codeFermer();
+    if(etait){ render(); toast("🔓 Code retiré : tu peux en choisir un nouveau dans les Réglages"); } else await afterLogin(data.user);
+  }catch(e){ CODE.msg=/invalid/i.test(e.message||"")?"Mot de passe incorrect":e.message==="autre compte"?"Ce n'est pas le compte de cet appareil":"Vérification impossible : "+(e.message||"erreur"); codeDessiner(); } }
+/* clavier (sur le Mac, on tape le code) : chiffres, Retour arrière, Échap pour annuler un réglage */
+document.addEventListener("keydown",e=>{ if(!CODE_PIN.includes(CODE.mode)) return;
+  if(e.metaKey||e.ctrlKey||e.altKey) return;
+  if(/^[0-9]$/.test(e.key)) codeTouche(e.key); else if(e.key==="Backspace") codeEffacer(); else if(e.key==="Escape"&&CODE.mode!=="ouvrir") codeFermer(); else if(e.key!=="Tab") return;
+  e.preventDefault(); e.stopPropagation(); },true);
+/* de retour après une longue absence : le code est redemandé */
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){ CODE.cacheA=Date.now(); return; }
+  if(codeLire()&&!CODE.mode&&CODE.cacheA&&Date.now()-CODE.cacheA>CODE_VEILLE) codeOuvrir("ouvrir"); });
+function codeCarteHTML(){ const on=!!codeLire();
+  return `<div class="card"><h2>🔒 Code à l'ouverture</h2>
+    <div class="muted" style="font-size:12.5px;margin-bottom:10px">${on?"✅ <b>Un code protège l'app sur cet appareil.</b> Il est demandé à l'ouverture, et au retour après 5 minutes d'absence.":"Un code à 4 chiffres, demandé à l'ouverture de l'app, pour que personne ne voie tes comptes en prenant ton téléphone ou ton Mac."}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${on?`<button class="btn ghost sm" style="width:auto" onclick="codeOuvrir('actuel-changer')">✏️ Changer le code</button><button class="btn ghost sm" style="width:auto" onclick="codeOuvrir('actuel-retirer')">🔓 Retirer le code</button>`:`<button class="btn sm" style="width:auto" onclick="codeOuvrir('nouveau1')">🔒 Choisir un code</button>`}</div>
+    <div class="muted" style="font-size:11.5px;margin-top:9px">Le code est propre à chaque appareil : à régler une fois sur le téléphone, une fois sur le Mac. Oublié ? Le mot de passe de ton compte le retire. Il ferme la porte de l'app, sans chiffrer les données, et les widgets continuent d'afficher ton solde.</div></div>`; }
 async function boot(){
   /* 1) l'app s'affiche tout de suite avec les données locales — sans rien attendre du réseau */
   try{
     applyTheme();
+    try{ if(codeLire()) codeOuvrir("ouvrir"); }catch(e){ console.warn("Code :",e); }   /* avant le premier dessin : rien ne se voit derrière */
     loadLocal(); renderNav(); render();
     applyTheme();
     document.getElementById("btnSettings").onclick=()=>go("reglages");
