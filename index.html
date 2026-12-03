@@ -439,7 +439,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v43 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v44 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1337,7 +1337,7 @@ function renderNav(){
     +`<button class="${UI.tab==='reglages'?'active':''}" onclick="go('reglages')" style="margin-top:auto"><span class="ic">⚙️</span>Réglages</button>`;
   document.getElementById("bottomnav").innerHTML=NAV.map(([k,l,i,s])=>`<button class="${UI.tab===k?'active':''}" onclick="go('${k}')"><span class="ic">${i}</span>${s}</button>`).join("");
 }
-function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
+function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
   const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
@@ -1471,7 +1471,7 @@ function viewDash(){
   if(DB.accounts.some(a=>a.id==="caisse"&&a.active)){
     const ym=todayISO().slice(0,7);
     const fait=(DB.cashCounts||[]).some(c=>c.acct==="caisse"&&(c.date||"").slice(0,7)===ym);
-    if(!fait) caisseRappel=`<div class="card" style="border:1px solid var(--warn)"><div class="insight" style="margin:0;background:transparent"><div class="em">🧮</div><div class="it" style="flex:1"><b>Comptage de caisse du mois</b><div class="muted" style="font-size:12px">Tu n'as pas encore compté ta caisse ce mois-ci. Fais-le pour vérifier qu'il n'y a pas d'écart.</div></div><button class="btn sm" onclick="openCompteur('caisse')">Compter</button></div></div>`;
+    if(!fait) caisseRappel=`<div class="card" style="border:1px solid var(--warn)"><div class="insight" style="margin:0;background:transparent;align-items:center"><div class="em">🧮</div><div class="it" style="flex:1"><b>Comptage de caisse du mois</b><div class="muted" style="font-size:12px">Tu n'as pas encore compté ta caisse ce mois-ci. Fais-le pour vérifier qu'il n'y a pas d'écart.</div></div><button class="btn sm" style="width:auto;flex-shrink:0" onclick="openCompteur('caisse')">Compter</button></div></div>`;
   }
   // objectifs d'épargne
   let objSummary="";
@@ -1497,39 +1497,76 @@ function viewDash(){
   const dep=depTotal(tx);   /* net des remboursements reçus */
   const ag=argentTotaux(tx);
   const lab=UI.month==="all"?"sur l'année":"en "+MONTHS[UI.month];
-  return `
-  <div class="pagehead">Bonjour 👋</div>
-  <div class="hero"><div class="l">Solde disponible</div><div class="v">${eur(dispo)}</div>
-    <div class="x">${comptesDispo().map(a=>escH(a.name)+bqPoint(a)).join(" + ")||"—"} · Patrimoine total : ${eur0(patrimoine)}</div></div>
-  ${previsionHTML(dispo)}
-  ${anneePreteHTML()}
-  ${bilanPretHTML()}
-  ${sauvegardeRappelHTML()}
+  /* les blocs de la page, dessinés dans l'ordre choisi (🧩 Organiser cette page) ; un bloc masqué n'est pas calculé */
+  const blocs={
+    prevision:()=>previsionHTML(dispo),
+    bilans:()=>anneePreteHTML()+bilanPretHTML(),
+    sauvegarde:()=>sauvegardeRappelHTML(),
+    comptes:()=>`
   <div class="card"><h2>🏦 Mes comptes <button class="btn ghost sm" style="margin-left:auto;width:auto" onclick="orgComptes()">${UI.orgComptes?"✔️ Terminé":"✏️ Organiser"}</button></h2>
     ${UI.orgComptes?organiserComptesHTML():`<div class="grid accts">${cards||'<div class="muted" style="font-size:12.5px">Aucun compte affiché. Clique ✏️ Organiser.</div>'}</div>
     ${parBanque}
     ${caches.length?`<div class="muted" style="font-size:11.5px;margin-top:9px">🚫 Masqué${caches.length>1?"s":""} : ${caches.map(a=>a.emoji+" "+escH(a.name)+bqPoint(a)).join(", ")} — ✏️ Organiser pour ${caches.length>1?"les":"le"} réafficher.</div>`:""}`}
     <div class="muted" style="font-size:12px;margin-top:10px">💡 Première utilisation : recale chaque compte sur ton solde réel dans Réglages (1 clic par compte).</div>
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('abos')">🔁 Mes abonnements</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>
-  ${courbeHTML(dispo)}
-  ${caisseRappel}
-  ${dettesResumeHTML()}
-  ${objSummary}
-  ${cryptoSummary}
-  ${soon}
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('abos')">🔁 Mes abonnements</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>`,
+    courbe:()=>courbeHTML(dispo),
+    caisse:()=>caisseRappel,
+    dettes:()=>dettesResumeHTML(),
+    projets:()=>objSummary,
+    placements:()=>cryptoSummary,
+    avenir:()=>soon,
+    periode:()=>`
   ${monthSelector()}
   <div class="grid kpis" style="margin-bottom:16px">
     <div class="kpi"><div class="lbl">Revenus</div><div class="val pos">${eur0(ent)}</div></div>
     <div class="kpi"><div class="lbl">Dépenses</div><div class="val neg">${eur0(dep)}</div></div>
     <div class="kpi"><div class="lbl">Solde ${lab}</div><div class="val ${ent-dep>=0?'pos':'neg'}">${eur0(ent-dep)}</div></div>
   </div>
-  ${(ag.recu||ag.donne)?`<div class="muted" style="font-size:12px;margin:-8px 0 16px">🤝 À part, catégorie Argent : <b class="pos">+${eur0(ag.recu)}</b> reçus · <b class="neg">−${eur0(ag.donne)}</b> donnés ou rendus — ni revenu, ni dépense.</div>`:""}
-  <div class="card"><h2>📈 Dépenses par mois</h2><div id="barsDash" class="chartwrap"></div></div>
-  <div class="card"><h2>🏷️ Dépenses par catégorie ${UI.month==='all'?'':'· '+MONTHS[UI.month]}</h2>${catRanking(UI.month)}</div>
+  ${(ag.recu||ag.donne)?`<div class="muted" style="font-size:12px;margin:-8px 0 16px">🤝 À part, catégorie Argent : <b class="pos">+${eur0(ag.recu)}</b> reçus · <b class="neg">−${eur0(ag.donne)}</b> donnés ou rendus — ni revenu, ni dépense.</div>`:""}`,
+    barres:()=>`
+  <div class="card"><h2>📈 Dépenses par mois</h2><div id="barsDash" class="chartwrap"></div></div>`,
+    categories:()=>`
+  <div class="card"><h2>🏷️ Dépenses par catégorie ${UI.month==='all'?'':'· '+MONTHS[UI.month]}</h2>${catRanking(UI.month)}</div>`,
+    transferts:()=>`
   <div class="card"><h2>🔁 Transferts par compte ${UI.month==='all'?'':'· '+MONTHS[UI.month]}</h2>${transferRanking(UI.month)}
-    <div class="muted" style="font-size:11.5px;margin-top:8px">Argent déplacé vers (+) ou depuis (−) tes comptes : caisse, portefeuille, livret A, crypto…</div></div>
-  <div class="card"><h2>💬 Résumé <span class="tag">NARRATEUR</span></h2><div class="narr">${Narrateur.tell(UI.month)}</div></div>`;
+    <div class="muted" style="font-size:11.5px;margin-top:8px">Argent déplacé vers (+) ou depuis (−) tes comptes : caisse, portefeuille, livret A, crypto…</div></div>`,
+    resume:()=>`
+  <div class="card"><h2>💬 Résumé <span class="tag">NARRATEUR</span></h2><div class="narr">${Narrateur.tell(UI.month)}</div></div>`
+  };
+  return `
+  <div class="pagehead">Bonjour 👋</div>
+  <div class="hero"><div class="l">Solde disponible</div><div class="v">${eur(dispo)}</div>
+    <div class="x">${comptesDispo().map(a=>escH(a.name)+bqPoint(a)).join(" + ")||"—"} · Patrimoine total : ${eur0(patrimoine)}</div></div>
+  ${UI.orgDash?organiserDashHTML():cartesDash().filter(c=>c.on).map(c=>blocs[c.id]()).join("\n")}
+  ${UI.orgDash?"":`<div style="text-align:center;margin:4px 0 14px"><button class="btn ghost sm" style="width:auto" onclick="orgDash()">🧩 Organiser cette page</button></div>`}`;
 }
+/* ---------- Organiser le tableau de bord : l'ordre des blocs, affichés ou masqués ----------
+   DB.prefs.tdbCartes = [{id, on}] dans l'ordre choisi (partagé entre appareils). cartesDash() le complète : un bloc ajouté
+   par une nouvelle version prend sa place habituelle (après son voisin d'avant dans CARTES_DASH), un bloc inconnu est oublié.
+   « fixe » : toujours affiché (il porte les boutons de la page, ou le choix de la période dont dépendent les blocs suivants). */
+const CARTES_DASH=[["prevision","🔮 D'ici ta paye"],["bilans","📋 Bilans prêts (mois, année)"],["sauvegarde","💾 Rappel de sauvegarde"],["comptes","🏦 Mes comptes",true],
+  ["courbe","📈 Courbe du solde"],["caisse","🧮 Rappel de comptage de caisse"],["dettes","🤝 Dettes et autocrédits"],["projets","🎯 Projets d'épargne"],["placements","💹 Suivi des placements"],
+  ["avenir","📅 À venir bientôt"],["periode","🗓️ Période et chiffres du mois",true],["barres","📈 Dépenses par mois"],["categories","🏷️ Dépenses par catégorie"],["transferts","🔁 Transferts par compte"],["resume","💬 Résumé"]];
+function cartesDash(){ const connu=new Map(CARTES_DASH.map(c=>[c[0],c])), L=[];
+  (Array.isArray(pref("tdbCartes"))?pref("tdbCartes"):[]).forEach(c=>{ if(c&&connu.has(c.id)&&!L.some(x=>x.id===c.id)) L.push({id:c.id,on:c.on!==false}); });
+  CARTES_DASH.forEach((c,i)=>{ if(L.some(x=>x.id===c[0])) return;
+    let pos=0; for(let k=i-1;k>=0;k--){ const j=L.findIndex(x=>x.id===CARTES_DASH[k][0]); if(j>=0){ pos=j+1; break; } }
+    L.splice(pos,0,{id:c[0],on:true}); });
+  return L.map(c=>({id:c.id,on:c.on||!!connu.get(c.id)[2],nom:connu.get(c.id)[1],fixe:!!connu.get(c.id)[2]})); }
+function cartesDashEcrire(L){ setPref("tdbCartes",L.map(c=>({id:c.id,on:c.on}))); }
+function orgDash(){ UI.orgDash=!UI.orgDash; render(); window.scrollTo(0,0); }
+function moveCarte(i,d){ const L=cartesDash(), j=i+d; if(j<0||j>=L.length) return; [L[i],L[j]]=[L[j],L[i]]; cartesDashEcrire(L); }
+function toggleCarte(i){ const L=cartesDash(); if(!L[i]||L[i].fixe) return; L[i].on=!L[i].on; cartesDashEcrire(L); }
+function cartesDashDefaut(){ if(DB.prefs) delete DB.prefs.tdbCartes; save(); render(); toast("Page remise dans l'ordre d'origine"); }
+function organiserDashHTML(){ const L=cartesDash(), n=L.length;
+  return `<div class="card"><h2>🧩 Organiser cette page <button class="btn sm" style="margin-left:auto;width:auto" onclick="orgDash()">✔️ Terminé</button></h2>
+    <div class="muted" style="font-size:12px;margin-bottom:4px"><b>↑ ↓</b> l'ordre des blocs · <b>👁️</b> afficher ou masquer. Un bloc masqué n'est pas supprimé : il revient d'un clic. Certains blocs n'apparaissent que quand ils ont quelque chose à dire (un rappel, un bilan prêt).</div>
+    ${L.map((c,i)=>`<div class="orgrow"><div style="flex:1;min-width:0;${c.on?"":"opacity:.5"}"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.nom}</div>
+        <div class="muted" style="font-size:11px">${c.fixe?"toujours affiché":c.on?"affiché":"masqué"}</div></div>
+      <button class="orgbtn" title="Monter" onclick="moveCarte(${i},-1)" ${i===0?"disabled":""}>↑</button>
+      <button class="orgbtn" title="Descendre" onclick="moveCarte(${i},1)" ${i===n-1?"disabled":""}>↓</button>
+      <button class="orgbtn" title="${c.fixe?"Toujours affiché":c.on?"Masquer":"Afficher"}" onclick="toggleCarte(${i})" ${c.fixe?"disabled":""}>${c.on?"👁️":"🚫"}</button></div>`).join("")}
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" style="width:auto" onclick="orgDash()">✔️ Terminé</button><button class="btn ghost sm" style="width:auto" onclick="cartesDashDefaut()">↩️ Ordre d'origine</button></div></div>`; }
 /* ---------- Organiser mes comptes : ordre, affiché / masqué, suppression, ajout ---------- */
 const TYPES_COMPTE=[["courant","🏦","Compte courant"],["epargne","🐷","Épargne (livret…)"],["cash","💵","Espèces"],["invest","📈","Placement"],["crypto","🪙","Crypto"]];
 function typeCompte(t){ const x=TYPES_COMPTE.find(y=>y[0]===t); return x?x[2]:"Compte"; }
