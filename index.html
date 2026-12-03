@@ -420,7 +420,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v32 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v33 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1418,6 +1418,7 @@ function viewDash(){
   <div class="hero"><div class="l">Solde disponible</div><div class="v">${eur(dispo)}</div>
     <div class="x">${comptesDispo().map(a=>escH(a.name)+bqPoint(a)).join(" + ")||"—"} · Patrimoine total : ${eur0(patrimoine)}</div></div>
   ${previsionHTML(dispo)}
+  ${bilanPretHTML()}
   <div class="card"><h2>🏦 Mes comptes <button class="btn ghost sm" style="margin-left:auto;width:auto" onclick="orgComptes()">${UI.orgComptes?"✔️ Terminé":"✏️ Organiser"}</button></h2>
     ${UI.orgComptes?organiserComptesHTML():`<div class="grid accts">${cards||'<div class="muted" style="font-size:12.5px">Aucun compte affiché. Clique ✏️ Organiser.</div>'}</div>
     ${parBanque}
@@ -3554,6 +3555,29 @@ function ouPartMonArgentHTML(m){
     ${blocs}
     <button class="btn ghost sm" onclick="go('besoins')" style="margin-top:12px">🧭 Classer mes dépenses →</button></div>`;
 }
+/* ---------- Bilan : le mois comparé à celui d'avant (rapport mensuel) ---------- */
+function ecartHTML(d,plusCestBien){ if(Math.abs(d)<0.005) return `<span class="muted">=</span>`;
+  const bien=plusCestBien?d>0:d<0; return `<b style="color:var(--${bien?"pos":"neg"})">${d>0?"+":"−"}${eur(Math.abs(d))}</b>`; }
+function bilanCompareHTML(m){ if(!(m>=1)) return "";   /* janvier : pas de mois d'avant dans l'année */
+  const ta=txOfMonth(m), tb=txOfMonth(m-1); if(!ta.length||!tb.length) return "";
+  const a=flowOf(m), b=flowOf(m-1), da=depNettes(ta), db=depNettes(tb), avant=MONTHS[m-1];
+  const l=(nom,va,vb,bien)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)">
+    <span>${nom}<div class="muted" style="font-size:11.5px">${avant} : ${eur(vb)}</div></span>
+    <span style="text-align:right;white-space:nowrap"><b>${eur(va)}</b><div style="font-size:12px">${ecartHTML(va-vb,bien)}</div></span></div>`;
+  const cats=[...new Set([...Object.keys(da),...Object.keys(db)])].map(c=>{ const va=(da[c]||{tot:0}).tot, vb=(db[c]||{tot:0}).tot; return {c,va,vb,d:va-vb}; })
+    .filter(x=>Math.abs(x.d)>=1).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)).slice(0,6);
+  const enCours=m===new Date().getMonth();
+  return `<div class="card"><h2>📅 Par rapport à ${avant}</h2>
+    ${enCours?`<div class="muted" style="font-size:12px;margin-bottom:4px">⏳ ${moisMaj(m)} n'est pas fini : la comparaison sera juste à la fin du mois.</div>`:""}
+    ${l("💼 Revenus",a.rev,b.rev,true)}${l("💸 Dépenses",a.dep,b.dep,false)}${l("🐷 Mis de côté",a.epargne,b.epargne,true)}${l("✅ Reste disponible",a.dispo,b.dispo,true)}
+    ${cats.length?`<div style="font-weight:800;margin:14px 0 2px">Ce qui a le plus changé</div>
+    ${cats.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px">
+      <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escH(catEmoji(x.c))} ${escH(x.c)} <span class="muted" style="font-size:11.5px">${eur(x.vb)} → ${eur(x.va)}</span></span>
+      <span style="white-space:nowrap">${ecartHTML(x.d,false)}</span></div>`).join("")}
+    <div class="muted" style="font-size:11.5px;margin-top:8px">En vert : tu as moins dépensé qu'en ${avant}. En rouge : plus.</div>`:""}</div>`; }
+/* tableau de bord, la première semaine du mois : le bilan du mois qui vient de finir */
+function bilanPretHTML(){ const d=new Date(), p=d.getMonth()-1; if(d.getDate()>7||p<0||!txOfMonth(p).length) return "";
+  return `<div class="card"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center"><div class="em">📋</div><div class="it" style="flex:1"><b>Le bilan de ${MONTHS[p]} est prêt</b><div class="muted" style="font-size:12px">Ce qui est entré, sorti, mis de côté, et ce qui a changé.</div></div><button class="btn sm" style="width:auto" onclick="UI.month=${p};go('rapport')">Voir</button></div></div>`; }
 function viewRapport(){
   const m = UI.month==="all" ? new Date().getMonth() : UI.month;
   const fl=flowOf(m), split=depByBesoin(m), bal=computeBalances();
@@ -3593,6 +3617,8 @@ function viewRapport(){
       <div class="muted" style="font-size:11.5px;margin-top:6px">${pctEnvie}% de tes dépenses sont des envies${topEnvies.length?` — surtout ${topEnvies.map(e=>`<b>${escH(e[0])}</b>`).join(", ")}`:""}.</div>
     </div>`:""}
   </div>
+
+  ${bilanCompareHTML(m)}
 
   ${ouPartMonArgentHTML(m)}
 
