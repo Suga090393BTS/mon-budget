@@ -434,7 +434,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v38 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v39 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1335,7 +1335,7 @@ function renderNav(){
 function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
-  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
+  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
   m.innerHTML=v();
   updateTop();
   if(UI.tab==="dash") drawBars("barsDash");
@@ -1448,6 +1448,7 @@ function viewDash(){
   <div class="hero"><div class="l">Solde disponible</div><div class="v">${eur(dispo)}</div>
     <div class="x">${comptesDispo().map(a=>escH(a.name)+bqPoint(a)).join(" + ")||"—"} · Patrimoine total : ${eur0(patrimoine)}</div></div>
   ${previsionHTML(dispo)}
+  ${anneePreteHTML()}
   ${bilanPretHTML()}
   ${sauvegardeRappelHTML()}
   <div class="card"><h2>🏦 Mes comptes <button class="btn ghost sm" style="margin-left:auto;width:auto" onclick="orgComptes()">${UI.orgComptes?"✔️ Terminé":"✏️ Organiser"}</button></h2>
@@ -1455,7 +1456,7 @@ function viewDash(){
     ${parBanque}
     ${caches.length?`<div class="muted" style="font-size:11.5px;margin-top:9px">🚫 Masqué${caches.length>1?"s":""} : ${caches.map(a=>a.emoji+" "+escH(a.name)+bqPoint(a)).join(", ")} — ✏️ Organiser pour ${caches.length>1?"les":"le"} réafficher.</div>`:""}`}
     <div class="muted" style="font-size:12px;margin-top:10px">💡 Première utilisation : recale chaque compte sur ton solde réel dans Réglages (1 clic par compte).</div>
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>
   ${caisseRappel}
   ${dettesResumeHTML()}
   ${objSummary}
@@ -3640,6 +3641,58 @@ function bilanCompareHTML(m){ if(!(m>=0)) return "";
 function bilanPretHTML(){ const d=new Date(), p=(d.getMonth()+11)%12, y=d.getFullYear()-(d.getMonth()===0?1:0);
   if(d.getDate()>7||!dansAnnee(y,()=>txOfMonth(p).length)) return "";
   return `<div class="card"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center"><div class="em">📋</div><div class="it" style="flex:1"><b>Le bilan de ${MONTHS[p]} est prêt</b><div class="muted" style="font-size:12px">Ce qui est entré, sorti, mis de côté, et ce qui a changé.</div></div><button class="btn sm" style="width:auto" onclick="UI.year=${y};UI.month=${p};go('rapport')">Voir</button></div></div>`; }
+/* ---------- Bilan de l'année (page « annee ») ----------
+   L'année affichée d'un seul regard : totaux, mois par mois, où est parti l'argent, les records, et l'année d'avant. */
+function bilanAnnee(){ const tx=txOfMonth("all"), fl=flowOf("all"), det=depNettes(tx);
+  const mois=[...Array(12).keys()].map(m=>{ const f=flowOf(m); return {m,n:txOfMonth(m).length,rev:f.rev,dep:f.dep,ep:f.epargne}; });
+  const pleins=mois.filter(x=>x.n>0), avecDep=pleins.filter(x=>x.dep>0.005);
+  const cats=Object.entries(det).map(([c,x])=>({c,v:x.tot})).sort((a,b)=>b.v-a.v);
+  const grosse=tx.filter(isDepense).sort((a,b)=>a.montant-b.montant)[0]||null;
+  return {tx,fl,mois,pleins,cats,grosse,
+    cher:avecDep.length?avecDep.reduce((a,b)=>b.dep>a.dep?b:a):null, leger:avecDep.length>1?avecDep.reduce((a,b)=>b.dep<a.dep?b:a):null,
+    epMax:pleins.length?pleins.reduce((a,b)=>b.ep>a.ep?b:a):null, moyDep:avecDep.length?fl.dep/avecDep.length:0}; }
+function viewAnnee(){ const y=anVu(), B=bilanAnnee(), fl=B.fl, n=new Date(), enCours=y===n.getFullYear();
+  const ans=anneesDispo(), choix=ans.length>1?`<div class="monthbar"><span style="font-weight:700">Année :</span><select onchange="setAnnee(this.value)">${ans.map(a=>`<option value="${a}" ${a===y?"selected":""}>${a}</option>`).join("")}</select></div>`:"";
+  if(!B.tx.length) return `<div class="pagehead">📅 Mon année ${y}</div>${choix}<div class="card"><div class="muted">Aucune opération en ${y} pour l'instant.</div></div>`;
+  const max=Math.max(1,...B.mois.map(x=>Math.max(x.dep,x.rev)));
+  const lignes=B.mois.filter(x=>x.n>0).map(x=>`<div onclick="UI.month=${x.m};go('rapport')" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--line)">
+      <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><b>${moisMaj(x.m)}${B.cher&&x.m===B.cher.m?" 🔺":""}${B.leger&&x.m===B.leger.m?" 🔻":""}</b>
+        <span style="white-space:nowrap"><span class="pos">+${eur(x.rev)}</span> · <span class="neg">−${eur(x.dep)}</span></span></div>
+      <div style="height:6px;border-radius:99px;background:var(--surface-2);overflow:hidden;margin-top:5px"><div style="height:100%;width:${x.rev/max*100}%;background:var(--pos)"></div></div>
+      <div style="height:6px;border-radius:99px;background:var(--surface-2);overflow:hidden;margin-top:3px"><div style="height:100%;width:${x.dep/max*100}%;background:var(--neg)"></div></div></div>`).join("");
+  const top=B.cats.slice(0,6), maxC=top.length?top[0].v:1;
+  const catsH=top.map(x=>`<div style="padding:7px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px">
+      <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escH(catEmoji(x.c))} <b>${escH(x.c)}</b></span>
+      <span style="white-space:nowrap"><b>${eur(x.v)}</b> <span class="muted">${fl.dep>0?Math.round(x.v/fl.dep*100):0}%</span></span></div>
+      <div style="height:7px;border-radius:99px;background:var(--surface-2);overflow:hidden;margin-top:5px"><div style="height:100%;width:${Math.max(3,x.v/maxC*100)}%;background:var(--accent)"></div></div></div>`).join("");
+  const rec=[];
+  if(B.cher) rec.push(["🔺","Mois le plus cher",`${moisMaj(B.cher.m)} · ${eur(B.cher.dep)}`]);
+  if(B.leger) rec.push(["🔻","Mois le plus léger",`${moisMaj(B.leger.m)} · ${eur(B.leger.dep)}`]);
+  if(B.moyDep>0) rec.push(["📊","Dépenses par mois, en moyenne",eur(B.moyDep)]);
+  if(B.epMax&&B.epMax.ep>0.005) rec.push(["🐷","Meilleur mois d'épargne",`${moisMaj(B.epMax.m)} · ${eur(B.epMax.ep)}`]);
+  if(B.grosse) rec.push(["💥","Plus grosse dépense",`${eur(Math.abs(B.grosse.montant))} · ${escH(B.grosse.note||B.grosse.sousCategorie||B.grosse.categorie||"")} (${frDate(B.grosse.date).slice(0,5)})`]);
+  rec.push(["🧾","Opérations saisies",String(B.tx.length)]);
+  /* l'année d'avant, si elle a des opérations */
+  const P=dansAnnee(y-1,()=>txOfMonth("all").length?flowOf("all"):null);
+  const cmp=(nom,a,b,bien)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)">
+    <span>${nom}<div class="muted" style="font-size:11.5px">${y-1} : ${eur(b)}</div></span><span style="text-align:right;white-space:nowrap"><b>${eur(a)}</b><div style="font-size:12px">${ecartHTML(a-b,bien)}</div></span></div>`;
+  return `<div class="pagehead">📅 Mon année ${y}</div>${choix}
+  ${enCours?`<div class="muted" style="font-size:12px;margin:-4px 0 12px">⏳ ${y} n'est pas finie : ce bilan s'arrête à aujourd'hui.</div>`:""}
+  <div class="card"><h2>${y} en un coup d'œil</h2>
+    <div class="grid" style="grid-template-columns:repeat(2,1fr)">
+      <div class="kpi"><div class="lbl">Gagné</div><div class="val pos">${eur0(fl.rev)}</div></div>
+      <div class="kpi"><div class="lbl">Dépensé</div><div class="val neg">${eur0(fl.dep)}</div></div>
+      <div class="kpi"><div class="lbl">Mis de côté</div><div class="val">${eur0(fl.epargne)}</div></div>
+      <div class="kpi"><div class="lbl">Reste disponible</div><div class="val ${fl.dispo>=0?"pos":"neg"}">${eur0(fl.dispo)}</div></div></div>
+    ${fl.rev>0?`<div class="muted" style="font-size:12px;margin-top:10px">Sur 100 € gagnés, tu en as dépensé <b>${Math.round(fl.dep/fl.rev*100)}</b>${fl.epargne>0?` et mis <b>${Math.round(fl.epargne/fl.rev*100)}</b> de côté`:""}.</div>`:""}</div>
+  ${P?`<div class="card"><h2>↔️ Par rapport à ${y-1}</h2>${cmp("💼 Gagné",fl.rev,P.rev,true)}${cmp("💸 Dépensé",fl.dep,P.dep,false)}${cmp("🐷 Mis de côté",fl.epargne,P.epargne,true)}</div>`:""}
+  <div class="card"><h2>🗓️ Mois par mois</h2><div class="muted" style="font-size:12px;margin-bottom:4px">Barre verte : ce qui est entré. Barre rouge : ce qui est sorti. Touche un mois pour ouvrir son rapport.</div>${lignes}</div>
+  ${catsH?`<div class="card"><h2>📊 Où est parti mon argent</h2>${catsH}${B.cats.length>6?`<div class="muted" style="font-size:12px;margin-top:8px">Et ${B.cats.length-6} autre${B.cats.length-6>1?"s":""} catégorie${B.cats.length-6>1?"s":""} : ${eur(B.cats.slice(6).reduce((a,x)=>a+x.v,0))}.</div>`:""}</div>`:""}
+  <div class="card"><h2>🏅 Les chiffres de l'année</h2>${rec.map(r=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px"><span>${r[0]} ${r[1]}</span><b style="text-align:right">${r[2]}</b></div>`).join("")}</div>
+  <button class="btn ghost sm" onclick="go('dash')">← Tableau de bord</button>`; }
+/* tableau de bord, en janvier : le bilan de l'année qui vient de finir */
+function anneePreteHTML(){ const d=new Date(), y=d.getFullYear()-1; if(d.getMonth()!==0||!dansAnnee(y,()=>txOfMonth("all").length)) return "";
+  return `<div class="card"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center"><div class="em">🎉</div><div class="it" style="flex:1"><b>Ton année ${y} est prête</b><div class="muted" style="font-size:12px">Ce que tu as gagné, dépensé, mis de côté, mois par mois.</div></div><button class="btn sm" style="width:auto" onclick="UI.year=${y};go('annee')">Voir</button></div></div>`; }
 function viewRapport(){
   const m = UI.month==="all" ? moisRef() : UI.month;
   const fl=flowOf(m), split=depByBesoin(m), bal=computeBalances();
