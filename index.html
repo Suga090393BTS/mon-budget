@@ -439,7 +439,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v42 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v43 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1379,8 +1379,25 @@ function prevision(dispo){ const today=todayISO(), pp=prochainePaye(); let sorti
   const jours=Math.max(1,Math.round((new Date(pp.date)-new Date(today))/864e5));
   const reste=Math.round((dispo+entrees-sorties)*100)/100;
   return {fin:pp.date,src:pp.src,sorties,entrees,nb,jours,reste,parJour:Math.floor(reste/jours*100)/100}; }
+/* Le rythme habituel : ce que tu dépenses par jour, sur les RYTHME_JOURS derniers jours (jusqu'à hier), depuis les comptes
+   du Disponible, hors paiements prévus dans « À venir » (même libellé qu'une échéance : ils sont déjà comptés à part) et
+   hors achats exceptionnels (plus de 100 € et plus de 3 fois ta dépense moyenne). null s'il y a trop peu d'historique. */
+const RYTHME_JOURS=60;
+function rythmeHabituel(){ const today=todayISO(), dispo=new Set(comptesDispo().map(a=>a.id)), prevus=new Set((DB.future||[]).map(f=>cleLib(f.nom)).filter(Boolean));
+  const premiere=DB.transactions.map(t=>t.date||"").filter(d=>d.length===10).sort()[0]; if(!premiere) return null;
+  const deb=[addDays(today,-RYTHME_JOURS),premiere].sort()[1], jours=Math.round((new Date(today)-new Date(deb))/864e5); if(jours<14) return null;
+  const L=DB.transactions.filter(t=>isDepense(t)&&t.date>=deb&&t.date<today&&dispo.has(resolveAccount(t))&&!prevus.has(cleLib(t.note))).map(t=>Math.abs(t.montant));
+  if(L.length<5) return null;
+  const moy=L.reduce((a,x)=>a+x,0)/L.length, garde=L.filter(x=>!(x>100&&x>3*moy));
+  return {parJour:Math.round(garde.reduce((a,x)=>a+x,0)/jours*100)/100,jours,n:garde.length,ecartes:L.length-garde.length}; }
 function previsionHTML(dispo){ const v=prevision(dispo), ok=v.reste>=0, serre=ok&&v.parJour<10;
-  const coul=ok?(serre?"var(--warn)":"var(--pos)"):"var(--neg)";
+  const R=rythmeHabituel(), proj=R?Math.round((v.reste-R.parJour*v.jours)*100)/100:null, juste=ok&&R&&proj<0;
+  const coul=ok?(serre||juste?"var(--warn)":"var(--pos)"):"var(--neg)";
+  const rythme=!R?"":`<div style="margin-top:10px;padding:9px 11px;border-radius:14px;background:var(--surface-2);font-size:12.5px">
+      📊 D'habitude, tu dépenses environ <b>${eur(R.parJour)}</b> par jour, hors paiements prévus.
+      ${!ok?"":proj>=0?`<div style="color:var(--pos);font-weight:650;margin-top:3px">À ce rythme, il te restera environ ${eur(proj)} à l'arrivée.</div>`
+        :`<div style="color:var(--warn);font-weight:650;margin-top:3px">À ce rythme, il te manquera environ ${eur(-proj)} : vise plutôt ${eur(v.parJour)} par jour.</div>`}
+      <div class="muted" style="font-size:11px;margin-top:3px">Calculé sur tes ${R.jours} derniers jours (${R.n} dépense${R.n>1?"s":""}${R.ecartes?`, ${R.ecartes} achat${R.ecartes>1?"s":""} exceptionnel${R.ecartes>1?"s":""} mis de côté`:""}).</div></div>`;
   const titre=v.src==="mois"?"D'ici la fin du mois":"D'ici ta paye";
   const quand=v.src==="mois"?`encore ${v.jours} jour${v.jours>1?"s":""}`:`${v.src==="estimee"?"vers le":"le"} ${frDate(v.fin).slice(0,5)} · dans ${v.jours} jour${v.jours>1?"s":""}`;
   const l=(a,b,st)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;${st||""}"><span>${a}</span><span style="white-space:nowrap">${b}</span></div>`;
@@ -1390,6 +1407,7 @@ function previsionHTML(dispo){ const v=prevision(dispo), ok=v.reste>=0, serre=ok
     ${l(`− Paiements prévus${v.nb?` (${v.nb})`:""}`,eur(v.sorties))}
     ${v.entrees>0?l("+ Rentrées prévues",eur(v.entrees)):""}
     ${l(`<b>= Il te restera</b>`,`<b style="color:${coul}">${eur(v.reste)}</b>`,"border-top:1px solid var(--line);margin-top:3px;padding-top:8px")}
+    ${rythme}
     <div class="muted" style="font-size:11.5px;margin-top:8px">${v.src==="estimee"?"Date estimée d'après ta dernière paye. ":""}${v.nb?"":"Aucun paiement prévu d'ici là : ajoute tes prélèvements dans « À venir » pour un calcul juste. "}${ok?"":"Regarde ce que tu peux décaler ou prends sur ton épargne."}</div>
     <div style="margin-top:8px"><button class="btn ghost sm" onclick="go('avenir')">Voir les paiements prévus →</button></div></div>`; }
 /* ---------- Courbe du solde disponible (tableau de bord) ----------
