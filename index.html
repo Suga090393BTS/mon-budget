@@ -439,7 +439,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v40 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v41 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1392,6 +1392,37 @@ function previsionHTML(dispo){ const v=prevision(dispo), ok=v.reste>=0, serre=ok
     ${l(`<b>= Il te restera</b>`,`<b style="color:${coul}">${eur(v.reste)}</b>`,"border-top:1px solid var(--line);margin-top:3px;padding-top:8px")}
     <div class="muted" style="font-size:11.5px;margin-top:8px">${v.src==="estimee"?"Date estimée d'après ta dernière paye. ":""}${v.nb?"":"Aucun paiement prévu d'ici là : ajoute tes prélèvements dans « À venir » pour un calcul juste. "}${ok?"":"Regarde ce que tu peux décaler ou prends sur ton épargne."}</div>
     <div style="margin-top:8px"><button class="btn ghost sm" onclick="go('avenir')">Voir les paiements prévus →</button></div></div>`; }
+/* ---------- Courbe du solde disponible (tableau de bord) ----------
+   On part du Disponible d'aujourd'hui et on remonte le temps en retirant, jour après jour, ce que chaque opération a
+   changé sur les comptes du Disponible (effetDispo : la même règle que computeBalances). Un recalage de solde n'a pas de
+   date : il décale toute la courbe. Une opération datée dans le futur compte à aujourd'hui, comme dans le solde affiché. */
+const COURBE_DUREES=[[30,"30 j"],[90,"3 mois"],[365,"1 an"]];
+function effetDispo(t,dispo){
+  if(t.type==="transfer"){ const v=Math.abs(t.montant); return (dispo.has(t.to)?v:0)-(dispo.has(t.from)?v:0); }
+  if(isActivation(t)) return 0;
+  if(isSavingsTransfer(t)){ const sav=savingsAccountOf(t); return (dispo.has("cc")?t.montant:0)-(dispo.has(sav)?t.montant:0); }
+  return dispo.has(resolveAccount(t))?t.montant:0; }
+function courbeSolde(jours,fin){ const today=todayISO(), dispo=new Set(comptesDispo().map(a=>a.id)), par={};
+  DB.transactions.forEach(t=>{ const e=effetDispo(t,dispo); if(!e) return; const d=(t.date&&t.date.length===10&&t.date<today)?t.date:today; par[d]=(par[d]||0)+e; });
+  const pts=[]; let v=fin;
+  for(let i=0;i<=jours;i++){ const d=addDays(today,-i); pts.push({d,v:Math.round(v*100)/100}); v-=par[d]||0; }
+  return pts.reverse(); }
+function setCourbe(j){ UI.courbeJ=j; render(); }
+function courbeHTML(dispo){ const jours=UI.courbeJ||90, P=courbeSolde(jours,dispo);
+  const vs=P.map(p=>p.v), min=Math.min(...vs), max=Math.max(...vs); if(max-min<0.005) return "";   /* rien n'a bougé : pas de courbe */
+  const W=320,H=110,px=4,py=10, X=i=>px+i/(P.length-1)*(W-2*px), Y=v=>py+(max-v)/(max-min)*(H-2*py);
+  const ligne=P.map((p,i)=>(i?"L":"M")+X(i).toFixed(1)+" "+Y(p.v).toFixed(1)).join(" ");
+  const iMin=vs.indexOf(min), iMax=vs.indexOf(max), d=P[P.length-1].v-P[0].v, monte=d>=0, coul=monte?"var(--pos)":"var(--neg)";
+  const zero=min<0&&max>0?`<line x1="${px}" x2="${W-px}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="var(--neg)" stroke-width="1" stroke-dasharray="3 3" opacity=".6"/>`:"";
+  const pt=(i,c)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(P[i].v).toFixed(1)}" r="3.2" fill="${c}" stroke="var(--surface-solid)" stroke-width="1.5"/>`;
+  return `<div class="card"><h2>📈 Mon solde disponible <span class="tag">${monte?"+":"−"}${eur(Math.abs(d))}</span></h2>
+    <div style="display:flex;gap:6px;margin-bottom:8px">${COURBE_DUREES.map(([j,l])=>`<button class="btn ${j===jours?"":"ghost"} sm" style="width:auto;padding:5px 11px" onclick="setCourbe(${j})">${l}</button>`).join("")}</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="Solde disponible sur ${jours} jours">
+      <path d="${ligne} L${X(P.length-1).toFixed(1)} ${H} L${X(0).toFixed(1)} ${H} Z" fill="${coul}" opacity=".12"/>${zero}
+      <path d="${ligne}" fill="none" stroke="${coul}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pt(iMin,"var(--neg)")}${pt(iMax,"var(--pos)")}${pt(P.length-1,"var(--accent)")}</svg>
+    <div style="display:flex;justify-content:space-between;font-size:11.5px" class="muted"><span>${frDate(P[0].d).slice(0,5)} · ${eur(P[0].v)}</span><span>aujourd'hui · <b style="color:var(--text)">${eur(P[P.length-1].v)}</b></span></div>
+    <div style="display:flex;justify-content:space-between;gap:10px;font-size:12px;margin-top:8px;flex-wrap:wrap"><span><span style="color:var(--pos)">●</span> Le plus haut : <b>${eur(max)}</b> le ${frDate(P[iMax].d).slice(0,5)}</span><span><span style="color:var(--neg)">●</span> Le plus bas : <b>${eur(min)}</b> le ${frDate(P[iMin].d).slice(0,5)}</span></div></div>`; }
 function viewDash(){
   const bal=computeBalances();
   const dispo=disponible(bal);
@@ -1462,6 +1493,7 @@ function viewDash(){
     ${caches.length?`<div class="muted" style="font-size:11.5px;margin-top:9px">🚫 Masqué${caches.length>1?"s":""} : ${caches.map(a=>a.emoji+" "+escH(a.name)+bqPoint(a)).join(", ")} — ✏️ Organiser pour ${caches.length>1?"les":"le"} réafficher.</div>`:""}`}
     <div class="muted" style="font-size:12px;margin-top:10px">💡 Première utilisation : recale chaque compte sur ton solde réel dans Réglages (1 clic par compte).</div>
     <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>
+  ${courbeHTML(dispo)}
   ${caisseRappel}
   ${dettesResumeHTML()}
   ${objSummary}
