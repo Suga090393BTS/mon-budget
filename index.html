@@ -420,7 +420,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v31 · 28/11</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v32 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1325,6 +1325,38 @@ function monthSelector(){
 }
 
 /* ===================== TABLEAU DE BORD ===================== */
+/* ---------- Prévision : « est-ce que je vais finir le mois ? » (tableau de bord) ----------
+   Jusqu'à la prochaine paye : une paye prévue dans « À venir », sinon le même jour du mois que la dernière paye reçue,
+   sinon la fin du mois. On part du Disponible et on retire tout ce qui est prévu avant (retards compris). */
+function prochainePaye(){ const today=todayISO(), p=today.split("-").map(Number);
+  const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const f=DB.future.filter(x=>x.statut==="prévu"&&x.type!=="transfer"&&x.montant>0&&x.date>today&&catGenre(x.categorie)==="paye").sort((a,b)=>a.date.localeCompare(b.date))[0];
+  if(f) return {date:f.date,src:"prevue"};
+  const last=DB.transactions.filter(t=>t.montant>0&&!isTransfer(t)&&catGenre(t.categorie)==="paye").map(t=>t.date||"").sort().pop();
+  if(last&&last.length===10){ const j=+last.slice(8);
+    for(let k=0;k<2;k++){ const fin=new Date(p[0],p[1]+k,0).getDate(), d=iso(new Date(p[0],p[1]-1+k,Math.min(j,fin))); if(d>today) return {date:d,src:"estimee"}; } }
+  return {date:iso(new Date(p[0],p[1],1)),src:"mois"}; }
+function prevision(dispo){ const today=todayISO(), pp=prochainePaye(); let sorties=0, entrees=0, nb=0;
+  DB.future.forEach(f=>{ if(f.statut!=="prévu"||!f.date||f.date>=pp.date) return;
+    let v=f.montant;
+    if(f.type==="transfer"){ const a=isLiquid(f.from), b=isLiquid(f.to); if(a===b) return; v=a?-Math.abs(f.montant):Math.abs(f.montant); }   /* vers l'épargne : ça sort du Disponible */
+    if(v<0){ sorties-=v; nb++; } else entrees+=v; });
+  const jours=Math.max(1,Math.round((new Date(pp.date)-new Date(today))/864e5));
+  const reste=Math.round((dispo+entrees-sorties)*100)/100;
+  return {fin:pp.date,src:pp.src,sorties,entrees,nb,jours,reste,parJour:Math.floor(reste/jours*100)/100}; }
+function previsionHTML(dispo){ const v=prevision(dispo), ok=v.reste>=0, serre=ok&&v.parJour<10;
+  const coul=ok?(serre?"var(--warn)":"var(--pos)"):"var(--neg)";
+  const titre=v.src==="mois"?"D'ici la fin du mois":"D'ici ta paye";
+  const quand=v.src==="mois"?`encore ${v.jours} jour${v.jours>1?"s":""}`:`${v.src==="estimee"?"vers le":"le"} ${frDate(v.fin).slice(0,5)} · dans ${v.jours} jour${v.jours>1?"s":""}`;
+  const l=(a,b,st)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;${st||""}"><span>${a}</span><span style="white-space:nowrap">${b}</span></div>`;
+  return `<div class="card" style="border-left:5px solid ${coul}"><h2>🔮 ${titre} <span class="tag">${quand}</span></h2>
+    <div style="font-size:19px;font-weight:800;color:${coul};margin:2px 0 8px">${ok?`Tu peux dépenser ${eur(v.parJour)} par jour`:`⚠️ Il te manquera ${eur(-v.reste)}`}</div>
+    ${l("Disponible aujourd'hui",eur(dispo))}
+    ${l(`− Paiements prévus${v.nb?` (${v.nb})`:""}`,eur(v.sorties))}
+    ${v.entrees>0?l("+ Rentrées prévues",eur(v.entrees)):""}
+    ${l(`<b>= Il te restera</b>`,`<b style="color:${coul}">${eur(v.reste)}</b>`,"border-top:1px solid var(--line);margin-top:3px;padding-top:8px")}
+    <div class="muted" style="font-size:11.5px;margin-top:8px">${v.src==="estimee"?"Date estimée d'après ta dernière paye. ":""}${v.nb?"":"Aucun paiement prévu d'ici là : ajoute tes prélèvements dans « À venir » pour un calcul juste. "}${ok?"":"Regarde ce que tu peux décaler ou prends sur ton épargne."}</div>
+    <div style="margin-top:8px"><button class="btn ghost sm" onclick="go('avenir')">Voir les paiements prévus →</button></div></div>`; }
 function viewDash(){
   const bal=computeBalances();
   const dispo=disponible(bal);
@@ -1385,6 +1417,7 @@ function viewDash(){
   <div class="pagehead">Bonjour 👋</div>
   <div class="hero"><div class="l">Solde disponible</div><div class="v">${eur(dispo)}</div>
     <div class="x">${comptesDispo().map(a=>escH(a.name)+bqPoint(a)).join(" + ")||"—"} · Patrimoine total : ${eur0(patrimoine)}</div></div>
+  ${previsionHTML(dispo)}
   <div class="card"><h2>🏦 Mes comptes <button class="btn ghost sm" style="margin-left:auto;width:auto" onclick="orgComptes()">${UI.orgComptes?"✔️ Terminé":"✏️ Organiser"}</button></h2>
     ${UI.orgComptes?organiserComptesHTML():`<div class="grid accts">${cards||'<div class="muted" style="font-size:12.5px">Aucun compte affiché. Clique ✏️ Organiser.</div>'}</div>
     ${parBanque}
