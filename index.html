@@ -439,7 +439,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v44 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v45 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1053,10 +1053,17 @@ function depByBesoin(m){ let besoin=0,envie=0; const byCatB={},byCatE={}, det=de
     if(besoinOf(c,sub)){besoin+=v;byCatB[label]=(byCatB[label]||0)+v;} else {envie+=v;byCatE[label]=(byCatE[label]||0)+v;} }));
   return {besoin,envie,total:besoin+envie,byCatB,byCatE}; }
 function monthsWithDep(){ const s=new Set(); DB.transactions.forEach(t=>{ if(isDepense(t)){const mo=moisVu(t.date); if(mo!=null)s.add(mo);} }); return [...s]; }
-function avgMensuel(){ const ms=monthsWithDep(); if(!ms.length)return{besoin:0,envie:0,total:0,n:0};
-  let b=0,e=0; ms.forEach(m=>{const d=depByBesoin(m);b+=d.besoin;e+=d.envie;}); const n=ms.length; return{besoin:b/n,envie:e/n,total:(b+e)/n,n}; }
-function avgRevenu(){ const by={}; DB.transactions.filter(isRevenu).forEach(t=>{const mo=moisVu(t.date); if(mo!=null)by[mo]=(by[mo]||0)+t.montant;});
-  const ks=Object.keys(by); return ks.length?ks.reduce((a,k)=>a+by[k],0)/ks.length:0; }
+/* ---------- Les moyennes : sur les 12 derniers mois, pas sur l'année civile ----------
+   mois12() = [{y,m}] du plus ancien au plus récent : pour l'année en cours, les 12 mois qui finissent ce mois-ci (à cheval
+   sur deux années en janvier, sinon les moyennes ne porteraient que sur quelques jours) ; pour une autre année, ses 12 mois.
+   sur12(fn) appelle fn(mois) dans la bonne année (txOfMonth, flowOf… regardent alors ce mois-là). */
+function mois12(){ const n=new Date(), y=anVu(); if(y!==n.getFullYear()) return [...Array(12).keys()].map(m=>({y,m}));
+  const L=[]; for(let i=11;i>=0;i--){ const d=new Date(n.getFullYear(),n.getMonth()-i,1); L.push({y:d.getFullYear(),m:d.getMonth()}); } return L; }
+function sur12(fn){ return mois12().map(p=>dansAnnee(p.y,()=>fn(p.m,p.y))); }
+function avgMensuel(){ const L=sur12(m=>txOfMonth(m).some(isDepense)?depByBesoin(m):null).filter(Boolean); if(!L.length)return{besoin:0,envie:0,total:0,n:0};
+  let b=0,e=0; L.forEach(d=>{b+=d.besoin;e+=d.envie;}); const n=L.length; return{besoin:b/n,envie:e/n,total:(b+e)/n,n}; }
+function avgRevenu(){ const L=sur12(m=>{ const r=txOfMonth(m).filter(isRevenu); return r.length?r.reduce((a,t)=>a+t.montant,0):null; }).filter(v=>v!=null);
+  return L.length?L.reduce((a,v)=>a+v,0)/L.length:0; }
 function chargesFixes(){ const seen={}; let dep=0,epargne=0; const items=[];
   (DB.future||[]).forEach(f=>{ const key=f.serieId||f.id; if(seen[key])return; const fr=f.freq||"ponctuel"; if(fr==="ponctuel"||f.statut==="annulé")return; seen[key]=1;
     const div=fr==="annuel"?12:fr==="trimestriel"?3:1; const v=Math.abs(f.montant)/div;
@@ -1304,13 +1311,15 @@ const Coach={
     if(!causes.length) causes.push({em:"🤷",v:0,txt:"Pas de cause nette : regarde l'onglet 🔎 Analyse sur ce mois."});
     return {cible,fait,manque,encours,ok:false,causes,dispo}; },
   /* faut-il garder l'objectif, faire autrement, ou le baisser ? d'après les mois terminés */
-  conseil(){ const cible=this.cible(), mc=this.moisCourant(), ms=moisRenseignes().filter(mo=>mo<mc);
+  /* sur les mois passés des 12 derniers mois (le mois en cours n'est pas fini) : en janvier, le coach garde donc l'année d'avant */
+  conseil(){ const cible=this.cible(), mc=this.moisCourant(), n0=new Date(), cur=anVu()===n0.getFullYear();
+    const ms=mois12().filter(p=>cur?!(p.y===n0.getFullYear()&&p.m===n0.getMonth()):p.m<mc).filter(p=>dansAnnee(p.y,()=>moisRenseignes().indexOf(p.m)>=0));
     if(!(cible>0)||!ms.length) return null;
     let capa=0, plaisir=0, evit=0, ok=0; const par={};
-    ms.forEach(mo=>{ const fl=flowOf(mo), N=this.niveaux(mo);
+    ms.forEach(p=>dansAnnee(p.y,()=>{ const mo=p.m, fl=flowOf(mo), N=this.niveaux(mo);
       capa+=fl.dispo+fl.epargne;   /* ce qui restait de ce mois, épargne comprise : ce que tu pouvais garder */
       plaisir+=N.s.plaisir; evit+=N.s.evitable; Object.keys(N.par).forEach(k=>{ par[k]=(par[k]||0)+N.par[k]; });
-      if(this.fait(mo)>=cible-0.005) ok++; });
+      if(this.fait(mo)>=cible-0.005) ok++; }));
     const n=ms.length; capa/=n; plaisir/=n; evit/=n;
     const capaMax=capa+plaisir+evit, reco=Math.max(0,Math.floor(capa/10)*10);
     const pistes=Object.keys(par).sort((a,b)=>par[b]-par[a]).slice(0,3).map(k=>{ const i=k.indexOf(SEP); return {cat:k.slice(0,i),sub:k.slice(i+1),v:par[k]/n}; });
@@ -3489,8 +3498,8 @@ function convertAn(i){ const c=DB.categories[i]; if(!c)return; const v=+c.budget
   c.budget=Math.round(v/12*100)/100; save(); render(); toast("Converti : "+eur(v)+"/an → "+eur(c.budget)+"/mois ✅"); }
 /* proposition : limite €/mois = moyenne dépensée par catégorie (celles sans limite) */
 function proposerPlafonds(){
-  const n=Math.max(1,monthsWithDep().length); const per={};
-  txOfMonth("all").filter(pese).forEach(t=>{ const c=t.categorie||""; if(c) per[c]=(per[c]||0)+depVal(t); });
+  const D=sur12(m=>txOfMonth(m)), n=Math.max(1,D.filter(tx=>tx.some(isDepense)).length); const per={};   /* moyenne des 12 derniers mois */
+  D.flat().filter(pese).forEach(t=>{ const c=t.categorie||""; if(c) per[c]=(per[c]||0)+depVal(t); });
   let done=0;
   activeCats().filter(c=>genreDe(c)==="depense").forEach(c=>{ if(catPlafond(c)>0) return; const amt=Math.round((per[c.name]||0)/n); if(amt>0){ c.budget=amt; done++; } });
   if(!done){ toast("Pas encore assez d'historique — mets tes limites à la main"); return; }
@@ -3872,7 +3881,7 @@ function viewRapport(){
     ${fluxRow("💰 Coût de vie total","≈ "+eur0(avg.total),"var(--neg)",true)}
     ${avgRev>0?fluxRow("💼 Revenu moyen","≈ "+eur0(avgRev),"var(--pos)"):""}
     ${avgRev>0?fluxRow("📈 Ce que tu peux épargner","≈ "+eur0(avgRev-avg.total),(avgRev-avg.total)>=0?"var(--pos)":"var(--neg)",true):""}
-    <div class="muted" style="font-size:11.5px;margin-top:8px">Moyenne de tes <b>${avg.n||0}</b> mois saisis.</div>
+    <div class="muted" style="font-size:11.5px;margin-top:8px">Moyenne de tes <b>${avg.n||0}</b> mois saisis${anVu()===new Date().getFullYear()?", sur les 12 derniers mois":" en "+anVu()}.</div>
   </div>
 
   ${cf.items.length?`<div class="card"><h2>🔁 Mes charges fixes</h2>
