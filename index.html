@@ -420,7 +420,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v33 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v34 · 03/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -511,6 +511,8 @@ function ensureDefaults(){
   if(typeof P.tdbPayer!=="boolean") P.tdbPayer=true;             /* bouton ✅ Payé dans « À venir bientôt » */
   if(!(P.tdbJours>0)) P.tdbJours=30;                               /* « À venir bientôt » : jours à l'avance */
   if(!(P.tdbNb>0)) P.tdbNb=5;                                      /* … et nombre max affiché */
+  if(typeof P.rappels!=="boolean") P.rappels=false;              /* rappels de paiement sur l'iPhone (app Budget) */
+  if(!(P.rappelAvant>=0)) P.rappelAvant=1;                         /* … combien de jours avant (0 = le jour même) */
   if(!(P.nbSugg>0)) P.nbSugg=3;                                    /* saisie : nb de catégories proposées pour un libellé */
   if(!Array.isArray(DB.categories)||!DB.categories.length) DB.categories=defaultCategories();
   if(!Array.isArray(DB.future)) DB.future=[];
@@ -4202,6 +4204,7 @@ function viewReglages(){
     ${libRows}
     <div class="row2" style="margin-top:14px"><div class="field" style="margin:0"><input id="nlTxt" placeholder="Nouveau libellé (ex : Anthropic / Claude)"></div>
       <div class="field" style="margin:0"><button class="btn ghost sm" onclick="addLib()">+ Ajouter à ma liste</button></div></div></div>
+  ${rappelsCarteHTML()}
   <div class="card"><h2>🎛️ Affichage</h2>
     <label class="prefrow"><input type="checkbox" ${pref("couleurBanque")?"checked":""} onchange="setPref('couleurBanque',this.checked)"> <span>Colorer mes comptes selon leur banque : un <b>point de couleur</b> après le nom du compte, partout (🔵 LCL, 🟣 Revolut… dans les listes), et sur le tableau de bord une bordure et le total par banque</span></label>
     <label class="prefrow"><input type="checkbox" ${pref("tdbPayer")?"checked":""} onchange="setPref('tdbPayer',this.checked)"> <span>Bouton <b>✅ Payé</b> dans « À venir bientôt », sur le tableau de bord</span></label>
@@ -4515,6 +4518,46 @@ function attendreSupabase(){
 function avecDelai(promesse,ms){
   return Promise.race([promesse, new Promise(res=>setTimeout(()=>res(null),ms))]);
 }
+/* ===================== RAPPELS DE PAIEMENT (app Budget de l'iPhone) ===================== */
+/* Dans l'app de l'iPhone, window.AppIPhone.programmerRappels(liste) programme de vraies notifications, qui arrivent
+   même app fermée ; chaque envoi remplace la liste précédente (60 au plus). Ni dans un navigateur ni sur le Mac.
+   Un rappel par jour, à 9 h, « rappelAvant » jours avant l'échéance ; s'il est trop tard pour ce jour-là, le matin même. */
+const RAPPEL_HEURE=9;
+const RAPPEL_DELAIS=[[0,"le jour même"],[1,"la veille"],[2,"2 jours avant"],[3,"3 jours avant"],[7,"une semaine avant"]];
+function rappelsDispo(){ return !!(window.AppIPhone&&typeof window.AppIPhone.programmerRappels==="function"); }
+function listeRappels(){ if(!pref("rappels")) return [];
+  const today=todayISO(), passe=new Date().getHours()>=RAPPEL_HEURE, av=Math.max(0,Math.round(Number(pref("rappelAvant"))||0)), jours={};
+  DB.future.forEach(f=>{ if(f.statut!=="prévu"||!f.date||f.date.length!==10||f.date<today) return;
+    if(f.type!=="transfer"&&f.montant>0) return;                      /* une rentrée d'argent : pas besoin de rappel */
+    let j=addDays(f.date,-av);
+    if(j<today||(j===today&&passe)) j=f.date;                          /* trop tard pour prévenir à l'avance : le matin même */
+    if(j<today||(j===today&&passe)) return;
+    (jours[j]||(jours[j]=[])).push(f); });
+  return Object.keys(jours).sort().slice(0,60).map(j=>{ const L=jours[j].sort((a,b)=>a.date.localeCompare(b.date)||Math.abs(b.montant)-Math.abs(a.montant));
+    const quand=f=>{ const n=Math.round((new Date(f.date)-new Date(j))/864e5); return n===0?"aujourd'hui":n===1?"demain":"dans "+n+" jours ("+frDate(f.date).slice(0,5)+")"; };
+    const tot=L.reduce((a,f)=>a+Math.abs(f.montant),0);
+    return L.length===1
+      ? {id:j,date:j,heure:RAPPEL_HEURE,minute:0,titre:"📌 "+L[0].nom+" · "+eur(Math.abs(L[0].montant)),corps:(L[0].type==="transfer"?"Virement à faire ":"À payer ")+quand(L[0])}
+      : {id:j,date:j,heure:RAPPEL_HEURE,minute:0,titre:"📌 "+L.length+" paiements à venir · "+eur(tot),corps:L.slice(0,6).map(f=>f.nom+" "+eur(Math.abs(f.montant))+" · "+quand(f)).join("\n")+(L.length>6?"\n+ "+(L.length-6)+" autres":"")}; }); }
+var rappelsT=null, rappelsEnvoi=null;
+function majRappels(){ if(!rappelsDispo()) return; clearTimeout(rappelsT); rappelsT=setTimeout(envoyerRappels,800); }
+function envoyerRappels(){ rappelsT=null;
+  try{ const L=listeRappels(), cle=JSON.stringify(L); if(cle===rappelsEnvoi) return; rappelsEnvoi=cle;
+    Promise.resolve(window.AppIPhone.programmerRappels(L)).catch(e=>{ rappelsEnvoi=null; console.warn("Rappels :",e); });
+  }catch(e){ console.warn("Rappels :",e); } }
+/* la case des Réglages : sur l'iPhone, c'est le moment de demander la permission (il faut un geste) */
+function rappelsActiver(oui){
+  if(oui&&rappelsDispo()&&window.Notification&&Notification.permission!=="granted"){
+    Promise.resolve(Notification.requestPermission()).then(e=>{ if(e!=="granted") toast("🔕 Notifications refusées : autorise Budget dans les Réglages de l'iPhone › Notifications"); render(); }).catch(()=>{}); }
+  setPref("rappels",!!oui); }
+function rappelsCarteHTML(){ const on=pref("rappels"), L=on?listeRappels():[], ici=rappelsDispo();
+  const refuse=ici&&on&&window.Notification&&Notification.permission!=="granted";
+  return `<div class="card"><h2>🔔 Rappels de paiement</h2>
+    <label class="prefrow"><input type="checkbox" ${on?"checked":""} onchange="rappelsActiver(this.checked)"> <span>Me prévenir avant chaque paiement prévu dans « À venir », par une <b>notification sur l'iPhone</b> à ${RAPPEL_HEURE} h, même si l'app est fermée</span></label>
+    <div class="field" style="margin:10px 0 0"><label>Quand me prévenir</label><select onchange="setPref('rappelAvant',+this.value)">${RAPPEL_DELAIS.map(([n,t])=>`<option value="${n}" ${+pref("rappelAvant")===n?"selected":""}>${t[0].toUpperCase()+t.slice(1)}</option>`).join("")}</select></div>
+    ${refuse?`<div class="muted" style="font-size:12px;margin-top:9px;color:var(--warn)">🔕 Les notifications ne sont pas autorisées sur cet iPhone. <button class="btn ghost sm" style="width:auto" onclick="rappelsActiver(true)">Autoriser</button></div>`:""}
+    <div class="muted" style="font-size:12px;margin-top:9px">${on?(L.length?`🗓️ ${L.length} rappel${L.length>1?"s":""} à venir, le prochain le <b>${frDate(L[0].date).slice(0,5)}</b> : ${escH(L[0].titre.replace("📌 ",""))}.`:"Aucun paiement à venir à rappeler pour l'instant."):"Un seul rappel par jour, qui regroupe les paiements du même jour."}
+      ${ici?"":"<br>📱 Les rappels arrivent par l'<b>app Budget de l'iPhone</b>, pas dans un navigateur ni sur le Mac. Ce réglage est partagé : l'iPhone le suit dès que tu y ouvres l'app."}</div></div>`; }
 /* ===================== WIDGETS DE L'APP iPHONE ET MAC ===================== */
 /* Dans l'app Budget de l'iPhone et du Mac (projet CL/IPHONE), window.AppWidget existe : ses widgets « Mon solde » et
    « À venir » reçoivent le haut du tableau de bord et les paiements prévus. Dans le navigateur, rien n'est calculé.
@@ -4522,6 +4565,7 @@ function avecDelai(promesse,ms){
    Détail : docs/app-iphone-et-mac.md. */
 var widgetsT=null;   /* var : save() ou render() peuvent passer avant cette ligne */
 function majWidgets(){
+  majRappels();
   if(!(window.AppWidget&&typeof window.AppWidget.mettreAJour==="function")) return;
   clearTimeout(widgetsT); widgetsT=setTimeout(envoyerWidgets,500);
 }
