@@ -451,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v48 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v49 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1399,7 +1399,14 @@ function prevision(dispo){ const today=todayISO(), pp=prochainePaye(); let sorti
     if(v<0){ sorties-=v; nb++; } else entrees+=v; });
   const jours=Math.max(1,Math.round((new Date(pp.date)-new Date(today))/864e5));
   const reste=Math.round((dispo+entrees-sorties)*100)/100;
-  return {fin:pp.date,src:pp.src,sorties,entrees,nb,jours,reste,parJour:Math.floor(reste/jours*100)/100}; }
+  /* Aujourd'hui : le montant par jour est celui du matin (ce qui est déjà dépensé aujourd'hui est remis dans le calcul), pour
+     qu'il ne fonde pas à chaque achat ; on affiche à côté ce qui reste pour la journée. Même tri que le rythme habituel :
+     dépenses des comptes du Disponible, hors paiements prévus dans « À venir » (ils sont déjà comptés à part). */
+  const dset=new Set(comptesDispo().map(a=>a.id)), prevus=new Set((DB.future||[]).map(f=>cleLib(f.nom)).filter(Boolean));
+  const depJour=r2(DB.transactions.filter(t=>t.date===today&&isDepense(t)&&dset.has(resolveAccount(t))&&!prevus.has(cleLib(t.note))).reduce((a,t)=>a-t.montant,0));
+  const parJour=Math.floor((reste+depJour)/jours*100)/100;
+  return {fin:pp.date,src:pp.src,sorties,entrees,nb,jours,reste,parJour,depJour,resteJour:r2(parJour-depJour),
+    ensuite:jours>1?Math.floor(reste/(jours-1)*100)/100:null}; }
 /* Le rythme habituel : ce que tu dépenses par jour, sur les RYTHME_JOURS derniers jours (jusqu'à hier), depuis les comptes
    du Disponible, hors paiements prévus dans « À venir » (même libellé qu'une échéance : ils sont déjà comptés à part) et
    hors achats exceptionnels (plus de 100 € et plus de 3 fois ta dépense moyenne). null s'il y a trop peu d'historique. */
@@ -1419,11 +1426,16 @@ function previsionHTML(dispo){ const v=prevision(dispo), ok=v.reste>=0, serre=ok
       ${!ok?"":proj>=0?`<div style="color:var(--pos);font-weight:650;margin-top:3px">À ce rythme, il te restera environ ${eur(proj)} à l'arrivée.</div>`
         :`<div style="color:var(--warn);font-weight:650;margin-top:3px">À ce rythme, il te manquera environ ${eur(-proj)} : vise plutôt ${eur(v.parJour)} par jour.</div>`}
       <div class="muted" style="font-size:11px;margin-top:3px">Calculé sur tes ${R.jours} derniers jours (${R.n} dépense${R.n>1?"s":""}${R.ecartes?`, ${R.ecartes} achat${R.ecartes>1?"s":""} exceptionnel${R.ecartes>1?"s":""} mis de côté`:""}).</div></div>`;
+  const jour=!(ok&&v.depJour>0.005)?"":`<div style="margin:-2px 0 10px;padding:9px 11px;border-radius:14px;background:var(--surface-2);font-size:13px">
+      ${v.resteJour>=0?`☀️ Aujourd'hui : <b>${eur(v.depJour)}</b> dépensés · il te reste <b style="color:var(--pos)">${eur(v.resteJour)}</b> pour aujourd'hui.`
+        :`☀️ Aujourd'hui : <b>${eur(v.depJour)}</b> dépensés, soit <b style="color:var(--warn)">${eur(-v.resteJour)}</b> de plus que prévu.${v.ensuite!=null?` Les jours suivants : <b>${eur(Math.max(0,v.ensuite))}</b> par jour.`:""}`}
+      <div style="height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:7px"><div style="height:100%;width:${v.parJour>0?Math.min(100,v.depJour/v.parJour*100):100}%;background:${v.resteJour>=0?"var(--pos)":"var(--warn)"}"></div></div></div>`;
   const titre=v.src==="mois"?"D'ici la fin du mois":"D'ici ta paye";
   const quand=v.src==="mois"?`encore ${v.jours} jour${v.jours>1?"s":""}`:`${v.src==="estimee"?"vers le":"le"} ${frDate(v.fin).slice(0,5)} · dans ${v.jours} jour${v.jours>1?"s":""}`;
   const l=(a,b,st)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;${st||""}"><span>${a}</span><span style="white-space:nowrap">${b}</span></div>`;
   return `<div class="card" style="border-left:5px solid ${coul}"><h2>🔮 ${titre} <span class="tag">${quand}</span></h2>
     <div style="font-size:19px;font-weight:800;color:${coul};margin:2px 0 8px">${ok?`Tu peux dépenser ${eur(v.parJour)} par jour`:`⚠️ Il te manquera ${eur(-v.reste)}`}</div>
+    ${jour}
     ${l("Disponible aujourd'hui",eur(dispo))}
     ${l(`− Paiements prévus${v.nb?` (${v.nb})`:""}`,eur(v.sorties))}
     ${v.entrees>0?l("+ Rentrées prévues",eur(v.entrees)):""}
