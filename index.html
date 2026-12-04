@@ -451,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v50 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v51 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -2191,11 +2191,12 @@ function viewTx(){
       <div>${txFiltersActive()?`<button class="btn ghost sm" onclick="resetTxFilter()" style="width:100%">✕ Effacer les filtres</button>`:'<span></span>'}</div>
     </div>
   </div>
-  <div style="margin:-4px 0 12px"><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button></div>
+  <div style="margin:-4px 0 12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button><button class="btn ghost sm" style="width:auto" title="Un fichier à ouvrir dans Numbers ou Excel, avec les opérations de la liste ci-dessous" onclick="exportTableur()">📊 Exporter pour un tableur</button></div>
   <div class="card"><div id="txMeta" class="muted" style="font-size:12px;margin-bottom:8px"></div><div id="txlist" class="txlist"></div></div>`;
 }
 const PT_OK=' <span title="Pointée avec ta banque" style="color:var(--accent-ink);font-weight:800">✓</span>';
-function renderTxList(){
+/* les opérations que la liste affiche : période (ou date précise) et filtres, de la plus récente à la plus ancienne */
+function txFiltrees(){
   /* une date précise passe avant la période choisie */
   let list=(TXFILTER.date?DB.transactions.filter(t=>t.date===TXFILTER.date):txOfMonth(UI.month)).slice().sort((a,b)=>(b.date||"").localeCompare(a.date||""));
   if(TXFILTER.montant){ const m=Math.abs(parseFloat(String(TXFILTER.montant).replace(",","."))); if(!isNaN(m)) list=list.filter(t=>Math.abs(Math.abs(t.montant)-m)<0.005); }
@@ -2206,6 +2207,26 @@ function renderTxList(){
   if(TXFILTER.type==="dep") list=list.filter(estSortie);
   else if(TXFILTER.type==="ent") list=list.filter(estEntree);
   else if(TXFILTER.type==="tr") list=list.filter(t=>t.type==="transfer");
+  return list; }
+/* 📊 Exporter la liste affichée pour un tableur (Numbers, Excel) : un fichier lisible par une personne — noms des comptes,
+   dépenses et entrées dans deux colonnes, virgule décimale, point-virgule. Ce n'est pas l'export des Réglages
+   (exportCSV : toutes les opérations, dans le format que « Importer un CSV » sait relire). */
+function exportTableur(){ const L=txFiltrees().slice().reverse(); if(!L.length){ toast("Aucune opération à exporter"); return; }
+  const nomC=id=>{ const a=acct(id); return a?a.name:(id||""); }, moy=c=>{ const m=(APPDATA.reference.moyens||[]).find(x=>x.code===c); return m?(m.label||m.nom||m.lbl||c):(c||""); };
+  const nb=v=>v?String(r2(v).toFixed(2)).replace(".",","):"", cell=v=>{ v=v==null?"":String(v); if(/^[=+\-@]/.test(v)) v="'"+v; return '"'+v.replace(/"/g,'""')+'"'; };
+  const head=["Date","Libellé","Catégorie","Sous-catégorie","Compte","Vers le compte","Moyen","Dépense","Entrée","Observation","Pointée"];
+  const rows=L.map(t=>{ const tr=t.type==="transfer", m=Math.abs(t.montant);
+    return [frDate(t.date), t.note||(tr?"Transfert":""), tr?"Transfert":(t.categorie||""), tr?"":(t.sousCategorie||""), nomC(tr?t.from:resolveAccount(t)), tr?nomC(t.to):"",
+      tr?"":moy(t.moyen), '"'+(!tr&&t.montant<0?nb(m):"")+'"', '"'+(!tr&&t.montant>0?nb(m):"")+'"', t.observation||"", t.pointe?"oui":""]
+      .map((v,i)=>i===7||i===8?v:cell(v)).join(";"); });
+  /* les transferts ne sont ni une dépense ni une entrée : leur montant va dans une colonne à part, seulement s'il y en a */
+  const avecTr=L.some(t=>t.type==="transfer"), lignes=avecTr?rows.map((r,k)=>r+';"'+(L[k].type==="transfer"?nb(Math.abs(L[k].montant)):"")+'"'):rows;
+  const csv=head.concat(avecTr?["Transfert"]:[]).map(cell).join(";")+"\r\n"+lignes.join("\r\n");
+  const quoi=TXFILTER.date?TXFILTER.date:(UI.month==="all"?String(anVu()):anVu()+"-"+String(+UI.month+1).padStart(2,"0"));
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
+  a.download="mon-budget-operations-"+quoi+(txFiltersActive()&&!TXFILTER.date?"-filtre":"")+".csv"; a.click();
+  toast(L.length+" opération"+(L.length>1?"s":"")+" exportée"+(L.length>1?"s":"")+" 📊"); }
+function renderTxList(){ const list=txFiltrees();
   const meta=document.getElementById("txMeta");
   if(meta){ const dep=list.filter(estSortie).reduce((a,t)=>a+Math.abs(t.montant),0); const ent=list.filter(estEntree).reduce((a,t)=>a+t.montant,0);
     meta.innerHTML=`<b>${list.length}</b> opération${list.length>1?'s':''}`+(dep?` · <span class="neg">−${eur0(dep)}</span>`:'')+(ent?` · <span class="pos">+${eur0(ent)}</span>`:''); }
