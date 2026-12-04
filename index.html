@@ -451,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v51 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v52 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1361,7 +1361,7 @@ function renderNav(){
 function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
-  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
+  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
   m.innerHTML=v();
   updateTop();
   if(UI.tab==="dash") drawBars("barsDash");
@@ -2141,6 +2141,7 @@ function ajusterDecomptes(old,obj){
 function commit(obj,eid,dest,detail){
   dest=dest||"tx";   /* page affichée une fois l'opération enregistrée */
   const old=eid?DB.transactions.find(t=>t.id===eid):null;   /* version d'avant, pour corriger les décomptes d'espèces */
+  if(old&&old.verifOk&&old.date===obj.date&&memesEffets(old,obj)) obj.verifOk=true;   /* 🔍 « C'est bon » : gardé tant que ni la date, ni le montant, ni le compte ne changent */
   if(old&&old.pointe&&memesEffets(old,obj)) obj.pointe=true;   /* 🏦 pointée avec la banque : le ✓ reste tant que ni le montant ni le compte ne changent */
   obj.majLe=maintenantISO();
   const fait=(eid?"Modifié ✅":"Opération ajoutée ✅")+(detail?" · "+detail:"");   /* detail : ce que ça a fait sur une dette */
@@ -2191,7 +2192,7 @@ function viewTx(){
       <div>${txFiltersActive()?`<button class="btn ghost sm" onclick="resetTxFilter()" style="width:100%">✕ Effacer les filtres</button>`:'<span></span>'}</div>
     </div>
   </div>
-  <div style="margin:-4px 0 12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button><button class="btn ghost sm" style="width:auto" title="Un fichier à ouvrir dans Numbers ou Excel, avec les opérations de la liste ci-dessous" onclick="exportTableur()">📊 Exporter pour un tableur</button></div>
+  <div style="margin:-4px 0 12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button><button class="btn ghost sm" style="width:auto" title="Un fichier à ouvrir dans Numbers ou Excel, avec les opérations de la liste ci-dessous" onclick="exportTableur()">📊 Exporter pour un tableur</button>${(n=>`<button class="btn ghost sm" style="width:auto" onclick="go('verif')">🔍 Vérifier mes opérations${n?` <span style="display:inline-block;min-width:18px;padding:1px 6px;border-radius:99px;background:var(--warn);color:#fff;font-size:11px;font-weight:800;text-align:center">${n}</span>`:""}</button>`)(verifEtat().total)}</div>
   <div class="card"><div id="txMeta" class="muted" style="font-size:12px;margin-bottom:8px"></div><div id="txlist" class="txlist"></div></div>`;
 }
 const PT_OK=' <span title="Pointée avec ta banque" style="color:var(--accent-ink);font-weight:800">✓</span>';
@@ -2279,8 +2280,8 @@ function delTx(id){
       if(c.cash===undefined) delete a.cash; else a.cash=c.cash; });
     if(dSuppr&&!detteDe(dSuppr.id)) DB.dettes.push(dSuppr);
     save(); toast("Remis ✅");
-    if(recompte){ UI.recountQueue=[]; UI.afterRecount=null; go("tx"); } else renderTxList(); }});   /* … plus besoin de recompter */
-  if(!recompte) renderTxList(); }
+    if(recompte){ UI.recountQueue=[]; UI.afterRecount=null; go("tx"); } else apresTxChange(); }});   /* … plus besoin de recompter */
+  if(!recompte) apresTxChange(); }
 /* ===================== À VENIR (paiements futurs) ===================== */
 let FNEW={type:"dep"};
 const FREQ_LBL={mensuel:"🔁 mensuel",trimestriel:"🔁 trimestriel",annuel:"🔁 annuel"};
@@ -3957,6 +3958,56 @@ function pointer(id){ const t=DB.transactions.find(x=>x.id===id); if(!t) return;
 function pointerTout(oui){ const a=pointCompte(); if(!a) return; const E=pointEtat(a.id), L=(oui?E.non:E.oui).map(x=>x.t); if(!L.length) return;
   const poser=v=>{ L.forEach(t=>{ if(v) t.pointe=true; else delete t.pointe; t.majLe=maintenantISO(); }); save(); render(); };
   poser(oui); toast(`${L.length} opération${L.length>1?"s":""} ${oui?"cochée":"décochée"}${L.length>1?"s":""}`,{libelle:"↩️ Annuler",fn:()=>poser(!oui)}); }
+/* ---------- 🔍 Vérifier mes opérations (page « verif ») ----------
+   Les erreurs de saisie qu'on peut repérer sans le relevé de la banque, sur toutes les années : doublons probables,
+   montant inhabituel pour un libellé, opérations sans catégorie, compte inconnu, date improbable, montant nul.
+   « C'est bon » pose t.verifOk sur l'opération : elle ne revient plus dans les doublons ni dans les montants inhabituels. */
+function verifCle(t){ return t.type==="transfer" ? ["tr",t.date,r2(Math.abs(t.montant)),t.from,t.to].join("|")
+  : [t.date,r2(t.montant),resolveAccount(t),cleLib(t.note),t.categorie||""].join("|"); }
+function verifEtat(){ const D={}, par={}, E={doublons:[],gros:[],sansCat:[],compte:[],dates:[],zero:[]}, max=addDays(todayISO(),366);
+  DB.transactions.forEach(t=>{ const tr=t.type==="transfer";
+    if(!t.date||!/^\d{4}-\d{2}-\d{2}$/.test(t.date)||isNaN(new Date(t.date))||t.date<"2000-01-01"||t.date>max) E.dates.push(t);
+    if(!(Math.abs(t.montant)>0.004)) E.zero.push(t);
+    if(tr){ if(!acct(t.from)||!acct(t.to)||t.from===t.to) E.compte.push(t); }
+    else if(!isActivation(t)){ if(!t.categorie||!catObj(t.categorie)) E.sansCat.push(t); if(!acct(resolveAccount(t))) E.compte.push(t);
+      if(t.montant<0&&cleLib(t.note)){ const k=cleLib(t.note); (par[k]||(par[k]=[])).push(t); } }
+    if(!t.verifOk){ const k=verifCle(t); (D[k]||(D[k]=[])).push(t); } });
+  Object.values(D).forEach(g=>{ if(g.length>1) E.doublons.push(g); });
+  E.doublons.sort((a,b)=>(b[0].date||"").localeCompare(a[0].date||""));
+  /* montant inhabituel : au moins 4 dépenses sous ce libellé, et celle-ci vaut 10 fois le montant du milieu (et 50 € au moins) */
+  Object.values(par).forEach(g=>{ if(g.length<4) return; const v=g.map(t=>Math.abs(t.montant)).sort((a,b)=>a-b), med=v[Math.floor((v.length-1)/2)];
+    g.forEach(t=>{ const m=Math.abs(t.montant); if(!t.verifOk&&med>0&&m>=10*med&&m>=50) E.gros.push({t,med}); }); });
+  const recent=(a,b)=>(b.date||"").localeCompare(a.date||""); E.gros.sort((a,b)=>recent(a.t,b.t)); ["sansCat","compte","dates","zero"].forEach(k=>E[k].sort(recent));
+  E.total=E.doublons.length+E.gros.length+E.sansCat.length+E.compte.length+E.dates.length+E.zero.length; return E; }
+function verifLigneHTML(t,plus){ const tr=t.type==="transfer", v=tr?Math.abs(t.montant):t.montant;
+  return `<div class="tx"><div class="ava">${tr?"⇄":escH(catEmoji(t.categorie))}</div>
+    <div class="info"><div class="t1">${escH(pointNom(t))}</div>
+      <div class="t2"><span class="d">${frDateJ(t.date)}</span> · ${tr?acctHTML(t.from)+" → "+acctHTML(t.to):escH(t.categorie||"sans catégorie")+" · "+acctHTML(resolveAccount(t))}${plus?`<br>${plus}`:""}</div></div>
+    <div class="amt ${tr?"":v<0?"neg":"pos"}">${tr?eur(v):(v<0?"":"+")+eur(v)}</div>
+    <button class="del" title="Modifier" onclick="editTx('${t.id}')">✏️</button><button class="del" title="Supprimer" onclick="delTx('${t.id}')">🗑️</button></div>`; }
+function viewVerif(){ const E=verifEtat(), VU=30;
+  const bloc=(titre,aide,L,html)=>!L.length?"":`<div class="card"><h2>${titre} <span class="tag">${L.length}</span></h2><div class="muted" style="font-size:12.5px;margin-bottom:6px">${aide}</div>
+    ${L.slice(0,VU).map(html).join("")}${L.length>VU?`<div class="muted" style="font-size:12px;margin-top:8px">Et ${L.length-VU} de plus : elles apparaîtront quand celles-ci seront réglées.</div>`:""}</div>`;
+  const bon=(ids,txt)=>`<button class="btn ghost sm" style="width:auto" onclick="verifBon('${ids.join(",")}')">${txt}</button>`;
+  return `<div class="pagehead">🔍 Vérifier mes opérations</div>
+  <div class="muted" style="font-size:12.5px;margin:-4px 0 12px">Les erreurs de saisie les plus courantes, cherchées dans toutes tes opérations. Rien n'est changé tant que tu ne touches pas un bouton.</div>
+  ${E.total?"":`<div class="card"><div style="font-size:15px;font-weight:800">✅ Rien à signaler</div><div class="muted" style="font-size:12.5px;margin-top:4px">Aucun doublon, aucune opération sans catégorie, aucun montant ou date bizarre dans tes ${DB.transactions.length} opérations. Pour vérifier le solde lui-même, il reste le pointage avec ta banque.</div></div>`}
+  ${bloc("👯 Doublons probables","Même jour, même montant, même libellé, même compte : la même opération saisie deux fois ? Supprime celle en trop (🗑️), ou dis que c'est normal.",E.doublons,
+    g=>`<div style="border:1px solid var(--line);border-radius:14px;padding:4px 10px 10px;margin-bottom:10px"><div class="txlist">${g.map(t=>verifLigneHTML(t)).join("")}</div>
+      <div style="margin-top:8px">${bon(g.map(t=>t.id),"✔️ C'est normal, ce sont "+(g.length>2?g.length:"deux")+" vraies opérations")}</div></div>`)}
+  ${bloc("💥 Montant inhabituel","Bien plus que d'habitude pour ce libellé : une virgule oubliée ?",E.gros,
+    x=>`<div style="border:1px solid var(--line);border-radius:14px;padding:4px 10px 10px;margin-bottom:10px"><div class="txlist">${verifLigneHTML(x.t,"D'habitude autour de <b>"+eur(x.med)+"</b>")}</div>
+      <div style="margin-top:8px">${bon([x.t.id],"✔️ Le montant est juste")}</div></div>`)}
+  ${bloc("🏷️ Sans catégorie","Elles ne comptent dans aucune enveloppe et faussent tes bilans. Ouvre-les (✏️) pour choisir une catégorie.",E.sansCat,t=>verifLigneHTML(t))}
+  ${bloc("🏦 Compte inconnu","Le compte de ces opérations n'existe pas (ou plus) : elles ne comptent dans aucun solde.",E.compte,t=>verifLigneHTML(t))}
+  ${bloc("📅 Date improbable","Date absente, très ancienne ou à plus d'un an : une faute de frappe sur l'année ?",E.dates,t=>verifLigneHTML(t))}
+  ${bloc("0️⃣ Montant nul","Une opération à 0 € ne sert à rien : corrige son montant ou supprime-la.",E.zero,t=>verifLigneHTML(t))}
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('tx')">← Opérations</button><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button></div>`; }
+function verifBon(ids){ const L=String(ids).split(",").map(id=>DB.transactions.find(t=>t.id===id)).filter(Boolean); if(!L.length) return;
+  const poser=v=>{ L.forEach(t=>{ if(v) t.verifOk=true; else delete t.verifOk; t.majLe=maintenantISO(); }); save(); render(); };
+  poser(true); toast("Noté ✅ Je ne te le signalerai plus",{libelle:"↩️ Annuler",fn:()=>poser(false)}); }
+/* après une suppression (ou son annulation) : la liste des opérations, ou la page de vérification / de pointage si on y est */
+function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); else renderTxList(); }
 function viewRapport(){
   const m = UI.month==="all" ? moisRef() : UI.month;
   const fl=flowOf(m), split=depByBesoin(m), bal=computeBalances();
