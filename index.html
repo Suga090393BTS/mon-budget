@@ -451,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v53 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v54 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -2169,13 +2169,15 @@ function nextRecount(){ if(UI.recountQueue&&UI.recountQueue.length){ const id=UI
   else { UI.recountActive=false; const dest=UI.afterRecount||"dash"; UI.afterRecount=null; go(dest); } }
 
 /* ===================== OPÉRATIONS ===================== */
-let TXFILTER={q:"",cat:"",acct:"",type:"",date:"",montant:""};
-function txFiltersActive(){ return !!(TXFILTER.q||TXFILTER.cat||TXFILTER.acct||TXFILTER.type||TXFILTER.date||TXFILTER.montant); }
-function resetTxFilter(){ TXFILTER={q:"",cat:"",acct:"",type:"",date:"",montant:""}; render(); }
+let TXFILTER={q:"",cat:"",acct:"",type:"",date:"",montant:"",partout:false};
+function txFiltersActive(){ return !!(txCriteres()||TXFILTER.date||TXFILTER.partout); }
+function txCriteres(){ return !!(TXFILTER.q||TXFILTER.cat||TXFILTER.acct||TXFILTER.type||TXFILTER.montant); }   /* ce qui cherche quelque chose, hors période */
+function resetTxFilter(){ TXFILTER={q:"",cat:"",acct:"",type:"",date:"",montant:"",partout:false}; render(); }
 function viewTx(){
   return `<div class="pagehead">📋 Opérations</div>${monthSelector()}
   <div class="card" style="padding:14px">
     <div class="field" style="margin:0 0 8px"><input id="txq" placeholder="🔍 Rechercher (libellé, catégorie, date 13/10, montant…)" value="${escH(TXFILTER.q)}" oninput="TXFILTER.q=this.value;renderTxList()"></div>
+    <label class="prefrow" style="padding:0 2px 8px;font-size:12.5px"><input type="checkbox" ${TXFILTER.partout?"checked":""} onchange="TXFILTER.partout=this.checked;render()"> <span>Chercher partout : toutes les périodes et toutes les années</span></label>
     <div class="row2" style="margin-bottom:8px">
       <div class="field" style="margin:0"><input type="date" value="${TXFILTER.date}" title="Une date précise (ignore la période)" onchange="TXFILTER.date=this.value;renderTxList()"></div>
       <div class="field" style="margin:0"><input type="number" inputmode="decimal" step="0.01" placeholder="💶 Montant exact" value="${escH(TXFILTER.montant)}" oninput="TXFILTER.montant=this.value;renderTxList()"></div>
@@ -2198,9 +2200,9 @@ function viewTx(){
 }
 const PT_OK=' <span title="Pointée avec ta banque" style="color:var(--accent-ink);font-weight:800">✓</span>';
 /* les opérations que la liste affiche : période (ou date précise) et filtres, de la plus récente à la plus ancienne */
-function txFiltrees(){
-  /* une date précise passe avant la période choisie */
-  let list=(TXFILTER.date?DB.transactions.filter(t=>t.date===TXFILTER.date):txOfMonth(UI.month)).slice().sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+function txFiltrees(partout){
+  /* une date précise passe avant la période choisie ; « Chercher partout » ignore la période et l'année affichée */
+  let list=(TXFILTER.date?DB.transactions.filter(t=>t.date===TXFILTER.date):(partout||TXFILTER.partout)?DB.transactions:txOfMonth(UI.month)).slice().sort((a,b)=>(b.date||"").localeCompare(a.date||""));
   if(TXFILTER.montant){ const m=Math.abs(parseFloat(String(TXFILTER.montant).replace(",","."))); if(!isNaN(m)) list=list.filter(t=>Math.abs(Math.abs(t.montant)-m)<0.005); }
   /* la recherche texte trouve aussi une date (13/10) et un montant (12,50) */
   if(TXFILTER.q){const q=TXFILTER.q.toLowerCase().replace(".",","); list=list.filter(t=>((t.note||"")+" "+(t.categorie||"")+" "+(t.sousCategorie||"")+" "+(t.observation||"")+" "+frDate(t.date)+" "+String(Math.abs(t.montant).toFixed(2)).replace(".",",")).toLowerCase().includes(q));}
@@ -2224,14 +2226,17 @@ function exportTableur(){ const L=txFiltrees().slice().reverse(); if(!L.length){
   /* les transferts ne sont ni une dépense ni une entrée : leur montant va dans une colonne à part, seulement s'il y en a */
   const avecTr=L.some(t=>t.type==="transfer"), lignes=avecTr?rows.map((r,k)=>r+';"'+(L[k].type==="transfer"?nb(Math.abs(L[k].montant)):"")+'"'):rows;
   const csv=head.concat(avecTr?["Transfert"]:[]).map(cell).join(";")+"\r\n"+lignes.join("\r\n");
-  const quoi=TXFILTER.date?TXFILTER.date:(UI.month==="all"?String(anVu()):anVu()+"-"+String(+UI.month+1).padStart(2,"0"));
+  const quoi=TXFILTER.date?TXFILTER.date:TXFILTER.partout?"tout":(UI.month==="all"?String(anVu()):anVu()+"-"+String(+UI.month+1).padStart(2,"0"));
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
-  a.download="mon-budget-operations-"+quoi+(txFiltersActive()&&!TXFILTER.date?"-filtre":"")+".csv"; a.click();
+  a.download="mon-budget-operations-"+quoi+(txCriteres()&&!TXFILTER.date?"-filtre":"")+".csv"; a.click();
   toast(L.length+" opération"+(L.length>1?"s":"")+" exportée"+(L.length>1?"s":"")+" 📊"); }
 function renderTxList(){ const list=txFiltrees();
   const meta=document.getElementById("txMeta");
   if(meta){ const dep=list.filter(estSortie).reduce((a,t)=>a+Math.abs(t.montant),0); const ent=list.filter(estEntree).reduce((a,t)=>a+t.montant,0);
-    meta.innerHTML=`<b>${list.length}</b> opération${list.length>1?'s':''}`+(dep?` · <span class="neg">−${eur0(dep)}</span>`:'')+(ent?` · <span class="pos">+${eur0(ent)}</span>`:''); }
+    meta.innerHTML=`<b>${list.length}</b> opération${list.length>1?'s':''}`+(dep?` · <span class="neg">−${eur0(dep)}</span>`:'')+(ent?` · <span class="pos">+${eur0(ent)}</span>`:'')+(TXFILTER.partout&&!TXFILTER.date?" · toutes périodes":"");
+    /* on cherche quelque chose dans une période : dire s'il y en a d'autres ailleurs (autres mois, autres années) */
+    const ailleurs=txCriteres()&&!TXFILTER.date&&!TXFILTER.partout?txFiltrees(true).length-list.length:0;
+    if(ailleurs>0) meta.innerHTML+=`<div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>🔎 ${ailleurs} autre${ailleurs>1?"s":""} hors de cette période.</span><button class="btn ghost sm" style="width:auto;padding:3px 10px;font-size:12px" onclick="TXFILTER.partout=true;render()">Les voir</button></div>`; }
   const el=document.getElementById("txlist"); if(!el)return;
   if(!list.length){ el.innerHTML=`<div class="empty">Aucune opération${txFiltersActive()?' pour ces filtres':''}.</div>`; return; }
   el.innerHTML=list.map(t=>{
@@ -4015,6 +4020,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [54,"04/12","🔎 Chercher partout","La recherche des opérations peut regarder toutes les périodes et toutes les années.","Opérations","tx"],
   [53,"04/12","🎁 Quoi de neuf","Cette page : ce qui change à chaque mise à jour. Pour la rouvrir, touche le numéro de version en haut de l'écran.","",""],
   [52,"04/12","🔍 Vérifier mes opérations","Repère les doublons, les montants bizarres et les opérations sans catégorie.","Opérations","verif"],
   [51,"04/12","📊 Exporter pour un tableur","La liste affichée, avec ses filtres, dans un fichier pour Numbers ou Excel.","Opérations","tx"],
