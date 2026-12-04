@@ -451,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v47 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v48 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1358,10 +1358,10 @@ function renderNav(){
     +`<button class="${UI.tab==='reglages'?'active':''}" onclick="go('reglages')" style="margin-top:auto"><span class="ic">⚙️</span>Réglages</button>`;
   document.getElementById("bottomnav").innerHTML=NAV.map(([k,l,i,s])=>`<button class="${UI.tab===k?'active':''}" onclick="go('${k}')"><span class="ic">${i}</span>${s}</button>`).join("");
 }
-function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
+function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
-  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
+  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
   m.innerHTML=v();
   updateTop();
   if(UI.tab==="dash") drawBars("barsDash");
@@ -2129,6 +2129,7 @@ function ajusterDecomptes(old,obj){
 function commit(obj,eid,dest,detail){
   dest=dest||"tx";   /* page affichée une fois l'opération enregistrée */
   const old=eid?DB.transactions.find(t=>t.id===eid):null;   /* version d'avant, pour corriger les décomptes d'espèces */
+  if(old&&old.pointe&&memesEffets(old,obj)) obj.pointe=true;   /* 🏦 pointée avec la banque : le ✓ reste tant que ni le montant ni le compte ne changent */
   obj.majLe=maintenantISO();
   const fait=(eid?"Modifié ✅":"Opération ajoutée ✅")+(detail?" · "+detail:"");   /* detail : ce que ça a fait sur une dette */
   if(eid){ const i=DB.transactions.findIndex(t=>t.id===eid); if(i>=0)DB.transactions[i]=obj; else DB.transactions.push(obj); }
@@ -2178,8 +2179,10 @@ function viewTx(){
       <div>${txFiltersActive()?`<button class="btn ghost sm" onclick="resetTxFilter()" style="width:100%">✕ Effacer les filtres</button>`:'<span></span>'}</div>
     </div>
   </div>
+  <div style="margin:-4px 0 12px"><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button></div>
   <div class="card"><div id="txMeta" class="muted" style="font-size:12px;margin-bottom:8px"></div><div id="txlist" class="txlist"></div></div>`;
 }
+const PT_OK=' <span title="Pointée avec ta banque" style="color:var(--accent-ink);font-weight:800">✓</span>';
 function renderTxList(){
   /* une date précise passe avant la période choisie */
   let list=(TXFILTER.date?DB.transactions.filter(t=>t.date===TXFILTER.date):txOfMonth(UI.month)).slice().sort((a,b)=>(b.date||"").localeCompare(a.date||""));
@@ -2198,13 +2201,13 @@ function renderTxList(){
   if(!list.length){ el.innerHTML=`<div class="empty">Aucune opération${txFiltersActive()?' pour ces filtres':''}.</div>`; return; }
   el.innerHTML=list.map(t=>{
     if(t.type==="transfer") return `<div class="tx"><div class="ava">⇄</div>
-      <div class="info"><div class="t1">${escH(t.note||"Transfert")}${t.observation?' 📝':''}</div><div class="t2"><span class="d">${frDateJ(t.date)}</span> · ${acctHTML(t.from)} → ${acctHTML(t.to)}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
+      <div class="info"><div class="t1">${escH(t.note||"Transfert")}${t.observation?' 📝':''}</div><div class="t2"><span class="d">${frDateJ(t.date)}</span>${t.pointe?PT_OK:""} · ${acctHTML(t.from)} → ${acctHTML(t.to)}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
       <div class="amt">${eur(t.montant)}</div>
       <button class="del dup" title="Refaire la même aujourd'hui" onclick="dupTx('${t.id}')">📄</button><button class="del" title="Modifier" onclick="editTx('${t.id}')">✏️</button><button class="del" title="Supprimer" onclick="delTx('${t.id}')">🗑️</button></div>`;
     const dep=t.montant<0;
     return `<div class="tx"><div class="ava">${escH(catEmoji(t.categorie))}</div>
       <div class="info"><div class="t1">${escH(t.note||t.sousCategorie||t.categorie||"Opération")}${t.observation?' 📝':''}</div>
-        <div class="t2"><span class="d">${frDateJ(t.date)}</span> · ${isRemb(t)?"↩️ remboursement · ":isArgentTx(t)?"🤝 ":""}${escH(t.categorie||"—")}${t.sousCategorie?" / "+escH(t.sousCategorie):""} · ${acctHTML(resolveAccount(t))}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
+        <div class="t2"><span class="d">${frDateJ(t.date)}</span>${t.pointe?PT_OK:""} · ${isRemb(t)?"↩️ remboursement · ":isArgentTx(t)?"🤝 ":""}${escH(t.categorie||"—")}${t.sousCategorie?" / "+escH(t.sousCategorie):""} · ${acctHTML(resolveAccount(t))}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
       <div class="amt ${dep?'neg':'pos'}">${dep?"":"+"}${eur(t.montant)}</div>
       <button class="del dup" title="Refaire la même aujourd'hui" onclick="dupTx('${t.id}')">📄</button><button class="del" title="Modifier" onclick="editTx('${t.id}')">✏️</button><button class="del" title="Supprimer" onclick="delTx('${t.id}')">🗑️</button></div>`;
   }).join("");
@@ -3848,6 +3851,79 @@ function viewAbos(){ const L=listeAbos(), tot=L.reduce((a,x)=>a+x.parMois,0);
   ${sansRappel.length?`<div class="card"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center;flex-wrap:wrap"><div class="em">💡</div><div class="it" style="flex:1;min-width:160px"><b>${sansRappel.length} ${sansRappel.length>1?"ne sont pas prévus":"n'est pas prévu"} dans « À venir »</b><div class="muted" style="font-size:12px">${sansRappel.slice(0,4).map(x=>escH(x.nom||"—")).join(", ")}${sansRappel.length>4?"…":""}. Ajoute-les en paiement qui se répète : ils compteront dans ta prévision et tu auras un rappel.</div></div><button class="btn sm" style="width:auto" onclick="go('avenir')">Prévoir</button></div></div>`:""}
   <div class="muted" style="font-size:11.5px;margin:0 2px 12px">Un abonnement est repéré quand un paiement qui se répète est prévu dans « À venir », ou quand le même libellé revient chaque mois dans tes opérations de ${anVu()}. Le niveau (🔒 🧷 🎈 ✂️) vient de « Classer mes dépenses ». Les achats qui reviennent souvent sans être des abonnements sont dans Budget → 🔎 Analyse.</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('dash')">← Tableau de bord</button><button class="btn ghost sm" style="width:auto" onclick="ouvrirBudget('analyse')">🔎 Voir l'analyse</button><button class="btn ghost sm" style="width:auto" onclick="go('besoins')">🧭 Classer mes dépenses</button></div>`; }
+/* ---------- 🏦 Pointer avec ma banque (page « pointage ») ----------
+   Tout est saisi à la main : un oubli ou une faute de frappe fausse le solde sans que rien ne le signale. Ici on tape le solde
+   affiché par la banque et on coche les opérations déjà passées (t.pointe). La banque devrait afficher :
+   solde de l'app − ce que font les opérations pas encore cochées. Sinon l'écart est affiché, avec une piste quand il
+   correspond à une opération. Le solde tapé est gardé sur le compte (a.pointage = {solde, le}). */
+/* ce qu'une opération fait à chaque compte ({id: montant signé}) — les mêmes règles que computeBalances() */
+function effetsComptes(t){ const e={}, add=(id,v)=>{ if(id) e[id]=(e[id]||0)+v; };
+  if(t.type==="transfer"){ const v=Math.abs(t.montant); add(t.from,-v); add(t.to,v); return e; }
+  if(isActivation(t)) return e;
+  if(isSavingsTransfer(t)){ add("cc",t.montant); add(savingsAccountOf(t),-t.montant); return e; }
+  add(resolveAccount(t),t.montant); return e; }
+function memesEffets(a,b){ const x=effetsComptes(a), y=effetsComptes(b); return [...new Set([...Object.keys(x),...Object.keys(y)])].every(k=>Math.abs((x[k]||0)-(y[k]||0))<0.005); }
+function pointComptes(){ return DB.accounts.filter(a=>a.active&&(a.type==="courant"||a.type==="epargne")&&a.id!=="assurancevie"); }   /* les comptes dont la banque affiche un solde (pas l'assurance vie, suivie en montant investi) */
+function pointCompte(){ const L=pointComptes(); return L.find(a=>a.id===UI.pointAcc)||L.find(a=>a.id==="cc")||L[0]||null; }
+function pointEtat(id){ const L=DB.transactions.map(t=>({t,v:r2(effetsComptes(t)[id]||0)})).filter(x=>Math.abs(x.v)>0.005).sort((a,b)=>(b.t.date||"").localeCompare(a.t.date||""));
+  const non=L.filter(x=>!x.t.pointe), oui=L.filter(x=>x.t.pointe), app=r2(computeBalances()[id]||0), reste=r2(non.reduce((s,x)=>s+x.v,0));
+  return {non,oui,app,reste,attendu:r2(app-reste)}; }
+function pointNom(t){ return t.note||t.sousCategorie||t.categorie||(t.type==="transfer"?"Transfert":"Opération"); }
+function pointSigne(v){ return (v>=0?"+":"−")+eur(Math.abs(v)); }
+function pointPistes(E,ecart){ const P=[], eq=(x,y)=>Math.abs(x-y)<0.005, qui=x=>`« <b>${escH(pointNom(x.t))}</b> » du ${frDate(x.t.date)} (${pointSigne(x.v)})`;
+  const a=E.non.find(x=>eq(x.v,ecart)); if(a) P.push([`${qui(a)} est peut-être déjà passée à la banque.`,"✅ La cocher",`pointer('${a.t.id}')`]);
+  const b=E.oui.find(x=>eq(x.v,-ecart)); if(b) P.push([`${qui(b)} n'est peut-être pas encore passée à la banque.`,"Décocher",`pointer('${b.t.id}')`]);
+  const c=E.oui.find(x=>eq(2*x.v,-ecart)); if(c) P.push([`${qui(c)} est peut-être saisie dans le mauvais sens (dépense au lieu d'entrée, ou l'inverse).`,"✏️ L'ouvrir",`editTx('${c.t.id}')`]);
+  return P; }
+function pointResultatHTML(a){ const E=pointEtat(a.id), s=a.pointage&&a.pointage.solde, ligne=(l,v,fort)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;${fort?"border-top:1px solid var(--line);font-weight:800":""}"><span>${l}</span><span style="white-space:nowrap">${v}</span></div>`;
+  const calcul=ligne("Dans l'app, ce compte est à",eur(E.app))
+    +(E.non.length?ligne(`${E.reste<=0?"+":"−"} Pas encore cochées (${E.non.length})`,eur(Math.abs(E.reste))):"")
+    +ligne("= Ta banque devrait afficher",eur(E.attendu),true);
+  if(s==null) return calcul+`<div class="muted" style="font-size:12.5px;margin-top:8px">Tape le solde affiché par ta banque pour comparer.</div>`;
+  const ecart=r2(s-E.attendu);
+  if(Math.abs(ecart)<0.005) return calcul+ligne("Ta banque affiche",eur(s))+`<div style="margin-top:10px;padding:11px 13px;border-radius:14px;background:var(--accent-soft);font-weight:700">✅ Tout colle, au centime près.${E.non.length?` <span style="font-weight:400">Les ${E.non.length} opération${E.non.length>1?"s":""} non cochée${E.non.length>1?"s":""} ne ${E.non.length>1?"sont":"est"} pas encore passée${E.non.length>1?"s":""} à la banque.</span>`:""}</div>`;
+  const P=pointPistes(E,ecart), plus=ecart>0;
+  return calcul+ligne("Ta banque affiche",eur(s))
+    +`<div style="margin-top:10px;padding:11px 13px;border-radius:14px;border:1px solid var(--warn)"><b>⚠️ Écart de ${eur(Math.abs(ecart))}</b> : ta banque a ${eur(Math.abs(ecart))} de ${plus?"plus":"moins"} que prévu.
+      ${P.length?P.map(p=>`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px;font-size:13px"><span style="flex:1;min-width:170px">💡 ${p[0]}</span><button class="btn sm" style="width:auto" onclick="${p[2]}">${p[1]}</button></div>`).join("")
+        :`<div class="muted" style="font-size:12.5px;margin-top:6px">${plus?"Une rentrée manque dans l'app, ou une dépense y est en double ou trop forte."
+          :"Une dépense manque dans l'app (prélèvement, frais bancaires, paiement par carte…), ou une opération cochée n'est pas encore passée."} Cherche <b>${eur(Math.abs(ecart))}</b> sur ton relevé.</div>
+        <div style="margin-top:9px"><button class="btn sm" style="width:auto" onclick="go('saisie')">➕ Saisir l'opération qui manque</button></div>`}</div>`; }
+function pointLigneHTML(x){ const t=x.t; return `<div class="tx" style="cursor:pointer" onclick="pointer('${t.id}')" title="${t.pointe?"Décocher":"Cocher : je la vois sur mon relevé"}">
+    <div class="ava" style="${t.pointe?"":"background:none;border:2px solid var(--line)"}">${t.pointe?"✅":""}</div>
+    <div class="info"><div class="t1">${escH(pointNom(t))}</div><div class="t2"><span class="d">${frDateJ(t.date)}</span>${t.type==="transfer"?" · transfert":t.categorie?" · "+escH(t.categorie):""}</div></div>
+    <div class="amt ${x.v<0?"neg":"pos"}">${pointSigne(x.v)}</div></div>`; }
+function viewPointage(){ const L=pointComptes(), a=pointCompte();
+  if(!a) return `<div class="pagehead">🏦 Pointer avec ma banque</div><div class="card"><div class="muted">Aucun compte bancaire actif.</div></div>`;
+  const E=pointEtat(a.id), s=a.pointage&&a.pointage.solde, VU=60;
+  return `<div class="pagehead">🏦 Pointer avec ma banque</div>
+  <div class="muted" style="font-size:12.5px;margin:-4px 0 12px">Pour vérifier que l'app et ta banque disent la même chose. Ouvre l'appli de ta banque, tape son solde, puis coche ce que tu y vois.</div>
+  ${L.length>1?`<div class="monthbar"><span style="font-weight:700">Compte :</span>${selBq(`<select onchange="UI.pointAcc=this.value;UI.pointVoir=false;render()">${L.map(c=>`<option value="${c.id}" ${c.id===a.id?"selected":""}>${acctTxt(c)}</option>`).join("")}</select>`)}</div>`:""}
+  <div class="card"><h2>1 · Le solde de ta banque</h2>
+    <div style="display:flex;gap:8px;align-items:flex-end">
+      <div class="field" style="flex:1;margin:0"><label>Solde affiché par ta banque (€)</label><input id="pSolde" inputmode="decimal" autocomplete="off" placeholder="Ex : 1 234,56" value="${s!=null?String(s).replace(".",","):""}" oninput="pointSolde(this.value)" onchange="save()"></div>
+      <button class="btn ghost" style="width:auto" title="Solde négatif (à découvert) : change le signe" onclick="pointSigneInverse()">+/−</button></div>
+    ${a.pointage&&a.pointage.le&&a.pointage.le!==todayISO()?`<div class="muted" style="font-size:11.5px;margin-top:6px">Solde tapé le ${frDate(a.pointage.le)} : remets celui d'aujourd'hui.</div>`:""}
+    <div id="pointRes" style="margin-top:12px;font-size:13.5px">${pointResultatHTML(a)}</div></div>
+  <div class="card"><h2>2 · Ce que tu vois sur ton relevé <span class="tag">${E.non.length} à cocher</span></h2>
+    ${!E.oui.length&&E.non.length?`<div class="muted" style="font-size:12.5px;margin-bottom:8px">Première fois ? Le plus rapide : « Tout cocher », puis décoche les dernières opérations que ta banque n'affiche pas encore.</div>`:""}
+    ${E.non.length?`<div class="txlist">${E.non.slice(0,VU).map(pointLigneHTML).join("")}</div>${E.non.length>VU?`<div class="muted" style="font-size:12px;margin-top:8px">Et ${E.non.length-VU} plus anciennes.</div>`:""}
+      <div style="margin-top:10px"><button class="btn ghost sm" style="width:auto" onclick="pointerTout(true)">✅ Tout cocher</button></div>`
+      :`<div class="muted" style="font-size:13px">${E.oui.length?"Tout est coché 🎉":"Aucune opération sur ce compte."}</div>`}</div>
+  ${E.oui.length?`<div class="card"><h2 style="cursor:pointer" onclick="UI.pointVoir=!UI.pointVoir;render()">Déjà cochées <span class="tag">${E.oui.length}</span><span style="margin-left:auto;font-size:13px">${UI.pointVoir?"▾":"▸"}</span></h2>
+    ${UI.pointVoir?`<div class="muted" style="font-size:12px;margin-bottom:4px">Touche une opération pour la décocher.</div><div class="txlist">${E.oui.slice(0,VU).map(pointLigneHTML).join("")}</div>${E.oui.length>VU?`<div class="muted" style="font-size:12px;margin-top:8px">Et ${E.oui.length-VU} plus anciennes.</div>`:""}
+      <div style="margin-top:10px"><button class="btn ghost sm" style="width:auto" onclick="pointerTout(false)">Tout décocher</button></div>`:""}</div>`:""}
+  <div class="muted" style="font-size:11.5px;margin:0 2px 12px">Une opération cochée garde son ✓ dans la liste des opérations. Si tu changes son montant ou son compte, elle est à recocher.</div>
+  <button class="btn ghost sm" onclick="go('tx')">← Opérations</button>`; }
+function pointSolde(txt){ const a=pointCompte(); if(!a) return; const v=parseFloat(String(txt).replace(/\s/g,"").replace(",",".").replace("−","-"));
+  if(isNaN(v)) delete a.pointage; else a.pointage={solde:r2(v),le:todayISO()};
+  a.majLe=maintenantISO(); const el=document.getElementById("pointRes"); if(el) el.innerHTML=pointResultatHTML(a); }
+function pointSigneInverse(){ const el=document.getElementById("pSolde"); if(!el||!el.value.trim()) return; const v=el.value.trim();
+  el.value=/^[-−]/.test(v)?v.replace(/^[-−]\s*/,""):"-"+v; pointSolde(el.value); save(); }
+function pointer(id){ const t=DB.transactions.find(x=>x.id===id); if(!t) return; if(t.pointe) delete t.pointe; else t.pointe=true; t.majLe=maintenantISO(); save(); render(); }
+function pointerTout(oui){ const a=pointCompte(); if(!a) return; const E=pointEtat(a.id), L=(oui?E.non:E.oui).map(x=>x.t); if(!L.length) return;
+  const poser=v=>{ L.forEach(t=>{ if(v) t.pointe=true; else delete t.pointe; t.majLe=maintenantISO(); }); save(); render(); };
+  poser(oui); toast(`${L.length} opération${L.length>1?"s":""} ${oui?"cochée":"décochée"}${L.length>1?"s":""}`,{libelle:"↩️ Annuler",fn:()=>poser(!oui)}); }
 function viewRapport(){
   const m = UI.month==="all" ? moisRef() : UI.month;
   const fl=flowOf(m), split=depByBesoin(m), bal=computeBalances();
