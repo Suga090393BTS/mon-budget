@@ -369,7 +369,19 @@ html[data-theme="dark"] .bq{color:color-mix(in srgb,var(--bqc,currentColor) 52%,
   .card{box-shadow:none!important;border:none!important;background:#fff!important;padding:0!important;margin:0!important}
   .releve{font-size:11.5px}
   .releve tr{page-break-inside:avoid}
+  /* Bilans (rapport du mois, Mon année) : la page porte un .bilan-entete. Couleurs lisibles sur papier même en thème sombre,
+     barres imprimées, boutons et choix de période retirés, une carte = un bloc qu'on ne coupe pas. */
+  .print-only{display:block!important}
+  :root:has(.bilan-entete){ --text:#000; --muted:#555; --line:#ccc; --liseret:#ccc; --surface-2:#ececec; --pos:#1c7d56; --neg:#c23a34;
+    --accent:#2a9d8f; --accent-ink:#1d6f66; --warn:#b06a14; --info:#2f6fb5 }
+  :root:has(.bilan-entete) *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  :root:has(.bilan-entete) .main button,:root:has(.bilan-entete) .monthbar,:root:has(.bilan-entete) .pagehead{display:none!important}
+  :root:has(.bilan-entete) .card{padding:0 0 12px!important;margin:0 0 14px!important;border-bottom:1px solid #ccc!important;border-radius:0!important;break-inside:avoid}
+  :root:has(.bilan-entete) .kpi,:root:has(.bilan-entete) .insight{background:#f3f3f3!important;border-color:#ddd!important}
+  .bilan-entete{font-size:19px;font-weight:800;border-bottom:2px solid #000;padding-bottom:7px;margin-bottom:16px}
+  .bilan-entete small{display:block;font-size:11px;font-weight:400;color:#555;margin-top:3px}
 }
+.print-only{display:none}
 .setrow{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .setrow:last-child{border-bottom:none}
 .setrow .si{flex:1;min-width:130px}
@@ -439,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v46 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v47 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -3762,6 +3774,10 @@ function bilanAnnee(){ const tx=txOfMonth("all"), fl=flowOf("all"), det=depNette
   return {tx,fl,mois,pleins,cats,grosse,
     cher:avecDep.length?avecDep.reduce((a,b)=>b.dep>a.dep?b:a):null, leger:avecDep.length>1?avecDep.reduce((a,b)=>b.dep<a.dep?b:a):null,
     epMax:pleins.length?pleins.reduce((a,b)=>b.ep>a.ep?b:a):null, moyDep:avecDep.length?fl.dep/avecDep.length:0}; }
+/* 🖨️ Imprimer un bilan ou l'enregistrer en PDF : window.print() et la feuille @media print (aucune bibliothèque).
+   L'en-tête ne se voit que sur le papier ; c'est aussi lui qui signale à la feuille d'impression qu'on imprime un bilan. */
+function bilanEnteteHTML(titre){ return `<div class="bilan-entete print-only">Mon budget · ${escH(titre)}<small>Imprimé le ${frDate(todayISO())}</small></div>`; }
+function bilanImprimerHTML(){ return `<div class="no-print" style="margin:-4px 0 12px"><button class="btn ghost sm" style="width:auto" onclick="window.print()">🖨️ Imprimer ou enregistrer en PDF</button></div>`; }
 function viewAnnee(){ const y=anVu(), B=bilanAnnee(), fl=B.fl, n=new Date(), enCours=y===n.getFullYear();
   const ans=anneesDispo(), choix=ans.length>1?`<div class="monthbar"><span style="font-weight:700">Année :</span><select onchange="setAnnee(this.value)">${ans.map(a=>`<option value="${a}" ${a===y?"selected":""}>${a}</option>`).join("")}</select></div>`:"";
   if(!B.tx.length) return `<div class="pagehead">📅 Mon année ${y}</div>${choix}<div class="card"><div class="muted">Aucune opération en ${y} pour l'instant.</div></div>`;
@@ -3787,7 +3803,7 @@ function viewAnnee(){ const y=anVu(), B=bilanAnnee(), fl=B.fl, n=new Date(), enC
   const P=dansAnnee(y-1,()=>txOfMonth("all").length?flowOf("all"):null);
   const cmp=(nom,a,b,bien)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)">
     <span>${nom}<div class="muted" style="font-size:11.5px">${y-1} : ${eur(b)}</div></span><span style="text-align:right;white-space:nowrap"><b>${eur(a)}</b><div style="font-size:12px">${ecartHTML(a-b,bien)}</div></span></div>`;
-  return `<div class="pagehead">📅 Mon année ${y}</div>${choix}
+  return `${bilanEnteteHTML("Bilan de l'année "+y)}<div class="pagehead">📅 Mon année ${y}</div>${choix}${bilanImprimerHTML()}
   ${enCours?`<div class="muted" style="font-size:12px;margin:-4px 0 12px">⏳ ${y} n'est pas finie : ce bilan s'arrête à aujourd'hui.</div>`:""}
   <div class="card"><h2>${y} en un coup d'œil</h2>
     <div class="grid" style="grid-template-columns:repeat(2,1fr)">
@@ -3797,7 +3813,7 @@ function viewAnnee(){ const y=anVu(), B=bilanAnnee(), fl=B.fl, n=new Date(), enC
       <div class="kpi"><div class="lbl">Reste disponible</div><div class="val ${fl.dispo>=0?"pos":"neg"}">${eur0(fl.dispo)}</div></div></div>
     ${fl.rev>0?`<div class="muted" style="font-size:12px;margin-top:10px">Sur 100 € gagnés, tu en as dépensé <b>${Math.round(fl.dep/fl.rev*100)}</b>${fl.epargne>0?` et mis <b>${Math.round(fl.epargne/fl.rev*100)}</b> de côté`:""}.</div>`:""}</div>
   ${P?`<div class="card"><h2>↔️ Par rapport à ${y-1}</h2>${cmp("💼 Gagné",fl.rev,P.rev,true)}${cmp("💸 Dépensé",fl.dep,P.dep,false)}${cmp("🐷 Mis de côté",fl.epargne,P.epargne,true)}</div>`:""}
-  <div class="card"><h2>🗓️ Mois par mois</h2><div class="muted" style="font-size:12px;margin-bottom:4px">Barre verte : ce qui est entré. Barre rouge : ce qui est sorti. Touche un mois pour ouvrir son rapport.</div>${lignes}</div>
+  <div class="card"><h2>🗓️ Mois par mois</h2><div class="muted" style="font-size:12px;margin-bottom:4px">Barre verte : ce qui est entré. Barre rouge : ce qui est sorti.<span class="no-print"> Touche un mois pour ouvrir son rapport.</span></div>${lignes}</div>
   ${catsH?`<div class="card"><h2>📊 Où est parti mon argent</h2>${catsH}${B.cats.length>6?`<div class="muted" style="font-size:12px;margin-top:8px">Et ${B.cats.length-6} autre${B.cats.length-6>1?"s":""} catégorie${B.cats.length-6>1?"s":""} : ${eur(B.cats.slice(6).reduce((a,x)=>a+x.v,0))}.</div>`:""}</div>`:""}
   <div class="card"><h2>🏅 Les chiffres de l'année</h2>${rec.map(r=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px"><span>${r[0]} ${r[1]}</span><b style="text-align:right">${r[2]}</b></div>`).join("")}</div>
   <button class="btn ghost sm" onclick="go('dash')">← Tableau de bord</button>`; }
@@ -3852,8 +3868,8 @@ function viewRapport(){
   const topEnvies = Object.entries(split.byCatE).sort((a,b)=>b[1]-a[1]).slice(0,3);
   const up=upcoming(30);
 
-  return `<div class="pagehead">📋 Mon rapport mensuel</div>
-  ${monthSelector()}
+  return `${bilanEnteteHTML("Bilan "+(/^[ao]/.test(MONTHS[m])?"d'":"de ")+MONTHS[m]+" "+anVu())}<div class="pagehead">📋 Mon rapport mensuel</div>
+  ${monthSelector()}${bilanImprimerHTML()}
   ${thin?`<div class="card" style="border:1px solid var(--warn)"><div class="insight" style="margin:0;background:transparent"><div class="em">💡</div><div class="it" style="font-size:12.5px">Tu n'as que <b>${avg.n||0} mois</b> de données : les moyennes s'affineront au fil de tes saisies.</div></div></div>`:""}
 
   <div class="card"><h2>${moisMaj(m)} en un coup d'œil</h2>
