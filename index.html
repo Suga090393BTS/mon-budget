@@ -451,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v49 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v50 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -4898,7 +4898,23 @@ function avecDelai(promesse,ms){
 const RAPPEL_HEURE=9;
 const RAPPEL_DELAIS=[[0,"le jour même"],[1,"la veille"],[2,"2 jours avant"],[3,"3 jours avant"],[7,"une semaine avant"]];
 function rappelsDispo(){ return !!(window.AppIPhone&&typeof window.AppIPhone.programmerRappels==="function"); }
-function listeRappels(){ if(!pref("rappels")) return [];
+/* ✍️ Rappel de saisie : « rappelSaisie » jours (0 = jamais) après la dernière saisie, à 19 h, puis deux relances au même
+   écart si rien ne bouge. Chaque saisie renvoie la liste : le rappel recule tout seul. La dernière saisie = le dernier
+   majLe d'une opération (ajout, correction ou pointage), à défaut la dernière date d'opération passée. */
+const SAISIE_HEURE=19;
+const SAISIE_DELAIS=[[0,"Jamais"],[2,"Après 2 jours sans saisie"],[3,"Après 3 jours sans saisie"],[5,"Après 5 jours sans saisie"],[7,"Après une semaine sans saisie"]];
+function isoLocal(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function derniereSaisie(){ const today=todayISO(); let m="";
+  DB.transactions.forEach(t=>{ if(t.majLe&&t.majLe>m) m=t.majLe; });
+  if(m){ const d=isoLocal(new Date(m)); return d>today?today:d; }
+  return DB.transactions.map(t=>t.date||"").filter(d=>d.length===10&&d<=today).sort().pop()||""; }
+function rappelsSaisie(){ const n=Math.round(Number(pref("rappelSaisie"))||0), der=derniereSaisie(); if(!(n>0)||!der) return [];
+  const today=todayISO(), passe=new Date().getHours()>=SAISIE_HEURE;
+  let j=addDays(der,n); const mini=passe?addDays(today,1):today; if(j<mini) j=mini;
+  return [0,1,2].map(k=>{ const d=addDays(j,k*n), depuis=Math.round((new Date(d)-new Date(der))/864e5);
+    return {id:"saisie-"+d,date:d,heure:SAISIE_HEURE,minute:0,titre:"✍️ Rien de saisi depuis "+depuis+" jour"+(depuis>1?"s":""),corps:"Pense à noter tes dernières dépenses dans Mon budget."}; }); }
+function listeRappels(){ return rappelsPaiements().slice(0,57).concat(rappelsSaisie()); }
+function rappelsPaiements(){ if(!pref("rappels")) return [];
   const today=todayISO(), passe=new Date().getHours()>=RAPPEL_HEURE, av=Math.max(0,Math.round(Number(pref("rappelAvant"))||0)), jours={};
   DB.future.forEach(f=>{ if(f.statut!=="prévu"||!f.date||f.date.length!==10||f.date<today) return;
     if(f.type!=="transfer"&&f.montant>0) return;                      /* une rentrée d'argent : pas besoin de rappel */
@@ -4923,12 +4939,19 @@ function rappelsActiver(oui){
   if(oui&&rappelsDispo()&&window.Notification&&Notification.permission!=="granted"){
     Promise.resolve(Notification.requestPermission()).then(e=>{ if(e!=="granted") toast("🔕 Notifications refusées : autorise Budget dans les Réglages de l'iPhone › Notifications"); render(); }).catch(()=>{}); }
   setPref("rappels",!!oui); }
-function rappelsCarteHTML(){ const on=pref("rappels"), L=on?listeRappels():[], ici=rappelsDispo();
-  const refuse=ici&&on&&window.Notification&&Notification.permission!=="granted";
-  return `<div class="card"><h2>🔔 Rappels de paiement</h2>
+function rappelSaisieRegler(n){
+  if(n>0&&rappelsDispo()&&window.Notification&&Notification.permission!=="granted"){
+    Promise.resolve(Notification.requestPermission()).then(e=>{ if(e!=="granted") toast("🔕 Notifications refusées : autorise Budget dans les Réglages de l'iPhone › Notifications"); render(); }).catch(()=>{}); }
+  setPref("rappelSaisie",n); }
+function rappelsCarteHTML(){ const on=pref("rappels"), L=on?rappelsPaiements():[], ici=rappelsDispo();
+  const ns=Math.round(Number(pref("rappelSaisie"))||0), S=rappelsSaisie();
+  const refuse=ici&&(on||ns>0)&&window.Notification&&Notification.permission!=="granted";
+  return `<div class="card"><h2>🔔 Rappels</h2>
     <label class="prefrow"><input type="checkbox" ${on?"checked":""} onchange="rappelsActiver(this.checked)"> <span>Me prévenir avant chaque paiement prévu dans « À venir », par une <b>notification sur l'iPhone</b> à ${RAPPEL_HEURE} h, même si l'app est fermée</span></label>
     <div class="field" style="margin:10px 0 0"><label>Quand me prévenir</label><select onchange="setPref('rappelAvant',+this.value)">${RAPPEL_DELAIS.map(([n,t])=>`<option value="${n}" ${+pref("rappelAvant")===n?"selected":""}>${t[0].toUpperCase()+t.slice(1)}</option>`).join("")}</select></div>
     ${refuse?`<div class="muted" style="font-size:12px;margin-top:9px;color:var(--warn)">🔕 Les notifications ne sont pas autorisées sur cet iPhone. <button class="btn ghost sm" style="width:auto" onclick="rappelsActiver(true)">Autoriser</button></div>`:""}
+    <div class="field" style="margin:10px 0 0"><label>✍️ Me rappeler de saisir mes dépenses (à ${SAISIE_HEURE} h)</label><select onchange="rappelSaisieRegler(+this.value)">${SAISIE_DELAIS.map(([n,t])=>`<option value="${n}" ${ns===n?"selected":""}>${t}</option>`).join("")}</select></div>
+    ${S.length?`<div class="muted" style="font-size:12px;margin-top:6px">✍️ Si tu ne saisis rien d'ici là, rappel le <b>${frDate(S[0].date).slice(0,5)}</b>. Chaque saisie le repousse.</div>`:""}
     <div class="muted" style="font-size:12px;margin-top:9px">${on?(L.length?`🗓️ ${L.length} rappel${L.length>1?"s":""} à venir, le prochain le <b>${frDate(L[0].date).slice(0,5)}</b> : ${escH(L[0].titre.replace("📌 ",""))}.`:"Aucun paiement à venir à rappeler pour l'instant."):"Un seul rappel par jour, qui regroupe les paiements du même jour."}
       ${ici?"":"<br>📱 Les rappels arrivent par l'<b>app Budget de l'iPhone</b>, pas dans un navigateur ni sur le Mac. Ce réglage est partagé : l'iPhone le suit dès que tu y ouvres l'app."}</div></div>`; }
 /* ===================== WIDGETS DE L'APP iPHONE ET MAC ===================== */
