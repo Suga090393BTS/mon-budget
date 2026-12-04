@@ -451,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v52 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v53 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1361,7 +1361,7 @@ function renderNav(){
 function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
-  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
+  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,neuf:viewNeuf,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
   m.innerHTML=v();
   updateTop();
   if(UI.tab==="dash") drawBars("barsDash");
@@ -1570,6 +1570,7 @@ function viewDash(){
   <div class="pagehead">Bonjour 👋</div>
   <div class="hero"><div class="l">Solde disponible</div><div class="v">${eur(dispo)}</div>
     <div class="x">${comptesDispo().map(a=>escH(a.name)+bqPoint(a)).join(" + ")||"—"} · Patrimoine total : ${eur0(patrimoine)}</div></div>
+  ${UI.orgDash?"":neufCarteHTML()}
   ${UI.orgDash?organiserDashHTML():cartesDash().filter(c=>c.on).map(c=>blocs[c.id]()).join("\n")}
   ${UI.orgDash?"":`<div style="text-align:center;margin:4px 0 14px"><button class="btn ghost sm" style="width:auto" onclick="orgDash()">🧩 Organiser cette page</button></div>`}`;
 }
@@ -4008,6 +4009,53 @@ function verifBon(ids){ const L=String(ids).split(",").map(id=>DB.transactions.f
   poser(true); toast("Noté ✅ Je ne te le signalerai plus",{libelle:"↩️ Annuler",fn:()=>poser(false)}); }
 /* après une suppression (ou son annulation) : la liste des opérations, ou la page de vérification / de pointage si on y est */
 function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); else renderTxList(); }
+/* ---------- 🎁 Quoi de neuf (page « neuf ») ----------
+   Ce qui a changé, version par version, en mots simples. À CHAQUE VERSION PUBLIÉE QUI CHANGE QUELQUE CHOSE POUR
+   L'UTILISATEUR : une ligne en tête de NOUVEAUTES → [version, "JJ/MM", "emoji Titre", "Une phrase.", "où c'est", "page pour go()"].
+   Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
+   annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
+const NOUVEAUTES=[
+  [53,"04/12","🎁 Quoi de neuf","Cette page : ce qui change à chaque mise à jour. Pour la rouvrir, touche le numéro de version en haut de l'écran.","",""],
+  [52,"04/12","🔍 Vérifier mes opérations","Repère les doublons, les montants bizarres et les opérations sans catégorie.","Opérations","verif"],
+  [51,"04/12","📊 Exporter pour un tableur","La liste affichée, avec ses filtres, dans un fichier pour Numbers ou Excel.","Opérations","tx"],
+  [50,"04/12","✍️ Rappel de saisie","Une notification sur l'iPhone quand tu n'as rien saisi depuis quelques jours. À activer.","Réglages → 🔔 Rappels","reglages"],
+  [49,"04/12","☀️ Ce qu'il te reste pour aujourd'hui","Le montant par jour ne bouge plus pendant la journée, et tu vois où tu en es.","Tableau de bord, carte 🔮","dash"],
+  [48,"04/12","🏦 Pointer avec ma banque","Tape le solde de ta banque et coche ce qui est passé : l'app te dit si tout colle.","Opérations","pointage"],
+  [47,"04/12","🖨️ Imprimer un bilan","Le rapport du mois et Mon année s'impriment ou s'enregistrent en PDF.","Rapport du mois, Mon année","rapport"],
+  [46,"04/12","📄 Refaire la même opération","Une copie à la date du jour, à vérifier avant d'ajouter.","Opérations → ✏️ d'une opération","tx"],
+  [45,"03/12","📆 Moyennes sur 12 mois","Tes moyennes regardent les 12 derniers mois : elles ne repartent pas de zéro en janvier.","",""],
+  [44,"03/12","🧩 Tableau de bord à ta façon","Choisis les cartes affichées et leur ordre.","Tableau de bord, tout en bas","dash"],
+  [43,"03/12","📊 Ton rythme habituel","La prévision te dit où tu arriveras si tu dépenses comme d'habitude.","Tableau de bord, carte 🔮","dash"],
+  [42,"03/12","🔁 Mes abonnements","Tous tes abonnements en un écran : par mois, par an, le prochain.","Tableau de bord → Mes abonnements","abos"],
+  [41,"03/12","📈 Courbe du solde","Ton solde disponible jour après jour, sur 30 jours, 3 mois ou 1 an.","Tableau de bord","dash"],
+  [39,"03/12","📅 Mon année","Le bilan de l'année : gagné, dépensé, mis de côté, mois par mois.","Tableau de bord → Mon année","annee"],
+  [38,"03/12","✉️ Alerte d'enveloppe","À la saisie, l'app te prévient si la dépense fait dépasser l'enveloppe.","Saisie","saisie"],
+  [37,"03/12","🎆 Prêt pour 2027","Un choix d'année apparaît dès qu'il y a des opérations sur deux années.","Partout où l'on choisit la période",""],
+  [36,"03/12","🔐 Code à l'ouverture","Un code à quatre chiffres pour ouvrir l'app, si tu veux.","Réglages","reglages"],
+  [35,"03/12","💾 Rappel de sauvegarde","L'app te rappelle de sauvegarder tes données une fois par mois.","Tableau de bord","dash"],
+  [34,"03/12","🔔 Rappels de paiement","Une notification sur l'iPhone avant chaque paiement prévu. À activer.","Réglages → 🔔 Rappels","reglages"],
+  [33,"03/12","↔️ Le mois comparé au précédent","Le rapport du mois montre ce qui a changé depuis le mois d'avant.","Rapport du mois","rapport"],
+  [32,"03/12","🔮 D'ici ta paye","Ce qu'il te restera à la prochaine paye, et ce que tu peux dépenser par jour.","Tableau de bord","dash"]
+];
+function versionApp(){ const el=document.querySelector(".topbar .ver"), m=el&&/v(\d+)/.exec(el.textContent); return m?+m[1]:0; }
+function neufVu(){ try{ const v=parseInt(localStorage.getItem("mb-neuf-vu"),10); return isNaN(v)?null:v; }catch(e){ return null; } }
+function neufMarquer(){ try{ localStorage.setItem("mb-neuf-vu",String(Math.max(versionApp(),NOUVEAUTES[0][0]))); }catch(e){} }
+/* ce que cet appareil n'a pas encore vu ; un appareil qui n'a jamais rien noté voit les 5 dernières */
+function neufListe(){ const vu=neufVu(); return vu==null?NOUVEAUTES.slice(0,5):NOUVEAUTES.filter(n=>n[0]>vu); }
+function neufCarteHTML(){ const L=neufListe(); if(!L.length) return "";
+  return `<div class="card" style="border-left:5px solid var(--accent)"><h2>🎁 Quoi de neuf <span class="tag">${L.length} nouveauté${L.length>1?"s":""}</span></h2>
+    ${L.slice(0,3).map(n=>`<div style="padding:5px 0;font-size:13.5px"><b>${escH(n[2])}</b><div class="muted" style="font-size:12px">${escH(n[3])}</div></div>`).join("")}
+    ${L.length>3?`<div class="muted" style="font-size:12px;padding-top:4px">Et ${L.length-3} autre${L.length-3>1?"s":""}.</div>`:""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm" style="width:auto" onclick="go('neuf')">Tout voir</button><button class="btn ghost sm" style="width:auto" onclick="neufMarquer();render()">OK, vu</button></div></div>`; }
+function viewNeuf(){ const vu=neufVu(), neufs=new Set(neufListe().map(n=>n[0])); neufMarquer();
+  return `<div class="pagehead">🎁 Quoi de neuf</div>
+  <div class="muted" style="font-size:12.5px;margin:-4px 0 12px">Ce qui a changé dans l'app, de la plus récente à la plus ancienne. Tu es en <b>v${versionApp()}</b>.</div>
+  <div class="card">${NOUVEAUTES.map(n=>`<div style="padding:11px 0;border-bottom:1px solid var(--line)">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:14.5px">${escH(n[2])}${vu!=null&&neufs.has(n[0])?` <span style="font-size:10.5px;font-weight:800;color:#fff;background:var(--accent);border-radius:99px;padding:1px 7px;vertical-align:middle">nouveau</span>`:""}</b>
+        <span class="muted" style="font-size:11.5px;white-space:nowrap">v${n[0]} · ${n[1]}</span></div>
+      <div style="font-size:13px;margin-top:3px">${escH(n[3])}</div>
+      ${n[4]?`<div class="muted" style="font-size:12px;margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>📍 ${escH(n[4])}</span>${n[5]?`<button class="btn ghost sm" style="width:auto;padding:3px 10px;font-size:12px" onclick="go('${n[5]}')">Y aller →</button>`:""}</div>`:""}</div>`).join("")}</div>
+  <button class="btn ghost sm" onclick="go('dash')">← Tableau de bord</button>`; }
 function viewRapport(){
   const m = UI.month==="all" ? moisRef() : UI.month;
   const fl=flowOf(m), split=depByBesoin(m), bal=computeBalances();
