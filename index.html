@@ -265,7 +265,7 @@ body.calc-ouverte .toast{bottom:calc(min(370px,55vh) + var(--navh,0px) + 14px)}
 .tx .t1{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx .t2{font-size:12px;color:var(--muted);line-height:1.4}   /* passe à la ligne sur téléphone : date, catégorie, compte et son point restent lisibles */
 .tx .t2 .d{font-weight:700;color:var(--text);font-size:13px;white-space:nowrap}
-@media(max-width:480px){ .tx{gap:8px;padding:10px 2px} .tx .ava{width:34px;height:34px;font-size:15px} .tx .amt{font-size:13.5px} .tx .del{padding:4px 2px;font-size:14px} }
+@media(max-width:480px){ .tx{gap:8px;padding:10px 2px} .tx .ava{width:34px;height:34px;font-size:15px} .tx .amt{font-size:13.5px} .tx .del{padding:4px 2px;font-size:14px} .tx .dup{display:none} }   /* 📄 : sur téléphone, il est dans la fiche (✏️) */
 .tx .amt{font-weight:800;font-size:14.5px;white-space:nowrap}
 .tx .del{background:none;border:none;color:var(--muted);font-size:15px;cursor:pointer;padding:4px 5px;opacity:.6}
 .tx .del:hover{opacity:1}
@@ -439,7 +439,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v45 · 03/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" title="Version de l'app — change à chaque publication">v46 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1769,23 +1769,25 @@ function viewSaisie(){
   }
   const editing=!!(UI.edit&&UI.edit.id), lien=e.dette&&detteDe(e.dette);
   return `
-  <div class="pagehead">${editing?"✏️ Modifier":"➕ Nouvelle opération"}</div>
+  <div class="pagehead">${editing?"✏️ Modifier":e.copie?"📄 Refaire une opération":"➕ Nouvelle opération"}</div>
   <div class="card">
     <div class="seg">
       <button id="sDep" class="${t==='dep'?'on-dep':''}" onclick="setType('dep')">↓ Dépense</button>
       <button id="sEnt" class="${t==='ent'?'on-ent':''}" onclick="setType('ent')">↑ Entrée</button>
       <button id="sTr" class="${t==='tr'?'on-tr':''}" onclick="setType('tr')">⇄ Transfert</button>
     </div>
+    ${e.copie?`<div class="muted" style="font-size:12.5px;margin:-4px 0 12px">📄 Copie à la date d'aujourd'hui. Change ce que tu veux, puis appuie sur « Ajouter » : rien n'est enregistré avant.</div>`:""}
     ${lien?`<div id="lienDette" class="muted" style="font-size:12px;margin:-4px 0 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>🔗 Rattachée ${detteMots(lien).au} « <b>${escH(detteNom(lien))}</b> ».</span>
       <button type="button" class="btn ghost sm" style="width:auto;padding:3px 10px;font-size:12px" title="Ce n'est pas ça : l'opération ne compte plus pour cette dette" onclick="saisieDetacher()">✂️ Détacher</button></div>`:""}
     ${body}
     <button class="btn" onclick="saveTx()">${editing?"💾 Enregistrer":"✅ Ajouter"}</button>
-    ${editing?`<button class="btn ghost" onclick="go(UI.retour||'tx')" style="margin-top:8px">Annuler</button>`:""}
+    ${editing?`<button class="btn ghost" onclick="dupTx(UI.edit.id)" style="margin-top:8px" title="Ouvre une copie à la date d'aujourd'hui ; celle-ci ne change pas">📄 Refaire la même aujourd'hui</button>`:""}
+    ${editing||e.copie?`<button class="btn ghost" onclick="go(UI.retour||'tx')" style="margin-top:8px">Annuler</button>`:""}
   </div>`;
 }
 function setType(t){
   const cur=UI.edit||{}; const g=id=>{const el=document.getElementById(id);return el?el.value:undefined;};
-  const draft={ id:cur.id, date:g('fDate')||cur.date,
+  const draft={ id:cur.id, copie:cur.copie, date:g('fDate')||cur.date,
     note: g('fNote')!==undefined?g('fNote'):cur.note,
     montant: g('fMontant')?(Math.abs(parseFloat(g('fMontant').replace(',','.')))||undefined):(cur.montant?Math.abs(cur.montant):undefined) };
   if(g('fObs')!==undefined) draft.observation=g('fObs'); else if(cur.observation) draft.observation=cur.observation;
@@ -2186,16 +2188,24 @@ function renderTxList(){
     if(t.type==="transfer") return `<div class="tx"><div class="ava">⇄</div>
       <div class="info"><div class="t1">${escH(t.note||"Transfert")}${t.observation?' 📝':''}</div><div class="t2"><span class="d">${frDateJ(t.date)}</span> · ${acctHTML(t.from)} → ${acctHTML(t.to)}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
       <div class="amt">${eur(t.montant)}</div>
-      <button class="del" onclick="editTx('${t.id}')">✏️</button><button class="del" onclick="delTx('${t.id}')">🗑️</button></div>`;
+      <button class="del dup" title="Refaire la même aujourd'hui" onclick="dupTx('${t.id}')">📄</button><button class="del" title="Modifier" onclick="editTx('${t.id}')">✏️</button><button class="del" title="Supprimer" onclick="delTx('${t.id}')">🗑️</button></div>`;
     const dep=t.montant<0;
     return `<div class="tx"><div class="ava">${escH(catEmoji(t.categorie))}</div>
       <div class="info"><div class="t1">${escH(t.note||t.sousCategorie||t.categorie||"Opération")}${t.observation?' 📝':''}</div>
         <div class="t2"><span class="d">${frDateJ(t.date)}</span> · ${isRemb(t)?"↩️ remboursement · ":isArgentTx(t)?"🤝 ":""}${escH(t.categorie||"—")}${t.sousCategorie?" / "+escH(t.sousCategorie):""} · ${acctHTML(resolveAccount(t))}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
       <div class="amt ${dep?'neg':'pos'}">${dep?"":"+"}${eur(t.montant)}</div>
-      <button class="del" onclick="editTx('${t.id}')">✏️</button><button class="del" onclick="delTx('${t.id}')">🗑️</button></div>`;
+      <button class="del dup" title="Refaire la même aujourd'hui" onclick="dupTx('${t.id}')">📄</button><button class="del" title="Modifier" onclick="editTx('${t.id}')">✏️</button><button class="del" title="Supprimer" onclick="delTx('${t.id}')">🗑️</button></div>`;
   }).join("");
 }
 function editTx(id){ const t=DB.transactions.find(x=>x.id===id); if(!t) return; UI.retour=UI.tab==="saisie"?UI.retour:UI.tab; UI.edit=t; saisieQuestionsRaz(); UI.type=t.type==="transfer"?"tr":(t.montant<0?"dep":"ent"); UI.tab="saisie"; renderNav(); render(); window.scrollTo(0,0); }
+/* 📄 Refaire la même opération aujourd'hui : la Saisie s'ouvre pré-remplie (montant, libellé, catégorie, compte, moyen),
+   à la date du jour. Rien n'est enregistré avant « Ajouter ». On ne recopie ni le détail billets/pièces, ni l'observation,
+   ni le lien avec une dette : c'est une nouvelle opération, les questions habituelles se reposent. */
+function dupTx(id){ const t=DB.transactions.find(x=>x.id===id); if(!t) return;
+  const tr=t.type==="transfer", c={copie:true, date:todayISO(), montant:Math.abs(t.montant), note:t.note||""};
+  if(tr){ c.type="transfer"; c.from=t.from; c.to=t.to; }
+  else { c.categorie=t.categorie; c.sousCategorie=t.sousCategorie; c.compte=resolveAccount(t); c.moyen=t.moyen; }
+  UI.retour=UI.tab==="saisie"?UI.retour:UI.tab; UI.edit=c; saisieQuestionsRaz(); UI.type=tr?"tr":(t.montant<0?"dep":"ent"); UI.tab="saisie"; renderNav(); render(); window.scrollTo(0,0); }
 /* Supprimer une ligne isolée ne pose pas de question : elle part tout de suite et le toast propose « Annuler »
    pendant quelques secondes, même quand il faut recompter une caisse. « Annuler » remet l'opération telle quelle (avec son
    détail espèces), le décompte des caisses touchées tel qu'il était avant (copié ici : exact même si un rouleau a été cassé),
