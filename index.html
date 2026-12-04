@@ -451,7 +451,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v54 · 04/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v55 · 04/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1358,7 +1358,7 @@ function renderNav(){
     +`<button class="${UI.tab==='reglages'?'active':''}" onclick="go('reglages')" style="margin-top:auto"><span class="ic">⚙️</span>Réglages</button>`;
   document.getElementById("bottomnav").innerHTML=NAV.map(([k,l,i,s])=>`<button class="${UI.tab===k?'active':''}" onclick="go('${k}')"><span class="ic">${i}</span>${s}</button>`).join("");
 }
-function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
+function go(tab){ UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.txSel=null; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
   const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,neuf:viewNeuf,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
@@ -2183,7 +2183,7 @@ function viewTx(){
       <div class="field" style="margin:0"><input type="number" inputmode="decimal" step="0.01" placeholder="💶 Montant exact" value="${escH(TXFILTER.montant)}" oninput="TXFILTER.montant=this.value;renderTxList()"></div>
     </div>
     <div class="row2" style="margin-bottom:8px">
-      <div class="field" style="margin:0"><select onchange="TXFILTER.cat=this.value;renderTxList()"><option value="">Toutes catégories</option>${DB.categories.map(c=>`<option value="${escH(c.name)}" ${TXFILTER.cat===c.name?'selected':''}>${escH(c.name)}</option>`).join("")}</select></div>
+      <div class="field" style="margin:0"><select onchange="TXFILTER.cat=this.value;renderTxList()"><option value="">Toutes catégories</option><option value="__sans__" ${TXFILTER.cat==="__sans__"?"selected":""}>🏷️ Sans catégorie</option>${DB.categories.map(c=>`<option value="${escH(c.name)}" ${TXFILTER.cat===c.name?'selected':''}>${escH(c.name)}</option>`).join("")}</select></div>
       <div class="field" style="margin:0">${selBq(`<select onchange="TXFILTER.acct=this.value;renderTxList()"><option value="">Tous les comptes</option>${DB.accounts.map(a=>`<option value="${a.id}" ${TXFILTER.acct===a.id?'selected':''}>${acctTxt(a)}</option>`).join("")}</select>`)}</div>
     </div>
     <div class="row2" style="align-items:center">
@@ -2196,7 +2196,7 @@ function viewTx(){
     </div>
   </div>
   <div style="margin:-4px 0 12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button><button class="btn ghost sm" style="width:auto" title="Un fichier à ouvrir dans Numbers ou Excel, avec les opérations de la liste ci-dessous" onclick="exportTableur()">📊 Exporter pour un tableur</button>${(n=>`<button class="btn ghost sm" style="width:auto" onclick="go('verif')">🔍 Vérifier mes opérations${n?` <span style="display:inline-block;min-width:18px;padding:1px 6px;border-radius:99px;background:var(--warn);color:#fff;font-size:11px;font-weight:800;text-align:center">${n}</span>`:""}</button>`)(verifEtat().total)}</div>
-  <div class="card"><div id="txMeta" class="muted" style="font-size:12px;margin-bottom:8px"></div><div id="txlist" class="txlist"></div></div>`;
+  <div class="card"><div id="txMeta" class="muted" style="font-size:12px;margin-bottom:8px"></div><div id="lotBar"></div><div id="txlist" class="txlist"></div></div>`;
 }
 const PT_OK=' <span title="Pointée avec ta banque" style="color:var(--accent-ink);font-weight:800">✓</span>';
 /* les opérations que la liste affiche : période (ou date précise) et filtres, de la plus récente à la plus ancienne */
@@ -2206,7 +2206,8 @@ function txFiltrees(partout){
   if(TXFILTER.montant){ const m=Math.abs(parseFloat(String(TXFILTER.montant).replace(",","."))); if(!isNaN(m)) list=list.filter(t=>Math.abs(Math.abs(t.montant)-m)<0.005); }
   /* la recherche texte trouve aussi une date (13/10) et un montant (12,50) */
   if(TXFILTER.q){const q=TXFILTER.q.toLowerCase().replace(".",","); list=list.filter(t=>((t.note||"")+" "+(t.categorie||"")+" "+(t.sousCategorie||"")+" "+(t.observation||"")+" "+frDate(t.date)+" "+String(Math.abs(t.montant).toFixed(2)).replace(".",",")).toLowerCase().includes(q));}
-  if(TXFILTER.cat) list=list.filter(t=>t.categorie===TXFILTER.cat);
+  if(TXFILTER.cat==="__sans__") list=list.filter(t=>t.type!=="transfer"&&!isActivation(t)&&(!t.categorie||!catObj(t.categorie)));
+  else if(TXFILTER.cat) list=list.filter(t=>t.categorie===TXFILTER.cat);
   if(TXFILTER.acct) list=list.filter(t=> t.type==="transfer" ? (t.from===TXFILTER.acct||t.to===TXFILTER.acct) : resolveAccount(t)===TXFILTER.acct);
   if(TXFILTER.type==="dep") list=list.filter(estSortie);
   else if(TXFILTER.type==="ent") list=list.filter(estEntree);
@@ -2230,6 +2231,38 @@ function exportTableur(){ const L=txFiltrees().slice().reverse(); if(!L.length){
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
   a.download="mon-budget-operations-"+quoi+(txCriteres()&&!TXFILTER.date?"-filtre":"")+".csv"; a.click();
   toast(L.length+" opération"+(L.length>1?"s":"")+" exportée"+(L.length>1?"s":"")+" 📊"); }
+/* ---------- 🏷️ Changer la catégorie de plusieurs opérations (liste des opérations) ----------
+   « ☑️ Sélectionner » : on coche des lignes (UI.txSel, un Set d'identifiants), on choisit une catégorie, on applique.
+   Seules les opérations dont la catégorie ne change que le classement sont cochables (lotPossible) : pas les transferts,
+   pas l'épargne (sa catégorie décide du compte), pas l'argent prêté ou rendu ni ce qui est rattaché à une dette.
+   Mêmes limites pour la catégorie d'arrivée (lotCats). Une dépense ne peut pas devenir une paye. */
+function lotPossible(t){ return t.type!=="transfer"&&!isActivation(t)&&!isSavingsTransfer(t)&&!t.dette&&catGenre(t.categorie)!=="argent"; }
+function lotCats(){ return activeCats().filter(c=>genreDe(c)!=="argent"&&!isSavingsTransfer({categorie:c.name,montant:-1})); }
+function lotOuvrir(){ UI.txSel=new Set(); UI.lotCat=""; UI.lotSub=""; renderTxList(); }
+function lotFermer(){ UI.txSel=null; renderTxList(); }
+function lotCocher(id){ if(!UI.txSel) return; if(UI.txSel.has(id)) UI.txSel.delete(id); else UI.txSel.add(id); renderTxList(); }
+function lotTout(oui){ if(!UI.txSel) return; txFiltrees().filter(lotPossible).forEach(t=>{ if(oui) UI.txSel.add(t.id); else UI.txSel.delete(t.id); }); renderTxList(); }
+function lotBarreHTML(list){ const n=UI.txSel.size, ok=list.filter(lotPossible), tous=ok.length>0&&ok.every(t=>UI.txSel.has(t.id));
+  const cats=lotCats(), g=k=>cats.filter(c=>genreDe(c)===k), opt=c=>`<option value="${escH(c.name)}" ${UI.lotCat===c.name?"selected":""}>${escH(c.emoji||"")} ${escH(c.name)}</option>`;
+  return `<div style="border:1px solid var(--accent);border-radius:14px;padding:10px 12px;margin-bottom:10px;color:var(--text);font-size:13px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>${n} sélectionnée${n>1?"s":""}</b>
+      <button class="btn ghost sm" style="width:auto;padding:3px 10px;font-size:12px" onclick="lotTout(${!tous})">${tous?"Tout décocher":`Tout cocher (${ok.length})`}</button>
+      <button class="btn ghost sm" style="width:auto;padding:3px 10px;font-size:12px;margin-left:auto" onclick="lotFermer()">✕ Terminer</button></div>
+    <div class="row2" style="margin-top:8px">
+      <div class="field" style="margin:0"><select onchange="UI.lotCat=this.value;UI.lotSub='';renderTxList()"><option value="">— Nouvelle catégorie —</option>
+        ${g("depense").length?`<optgroup label="🎯 Enveloppes">${g("depense").map(opt).join("")}</optgroup>`:""}${g("paye").length?`<optgroup label="💶 Paye (entrées seulement)">${g("paye").map(opt).join("")}</optgroup>`:""}</select></div>
+      <div class="field" style="margin:0"><select onchange="UI.lotSub=this.value" ${UI.lotCat?"":"disabled"}>${subOptions(UI.lotCat,UI.lotSub,false)}</select></div></div>
+    <button class="btn sm" style="margin-top:8px" ${n&&UI.lotCat?"":"disabled"} onclick="lotAppliquer()">🏷️ Donner cette catégorie${n?` aux ${n} opération${n>1?"s":""}`:""}</button>
+    <div class="muted" style="font-size:11.5px;margin-top:6px">Touche une ligne pour la cocher. Les transferts, l'épargne et l'argent prêté ou rendu ne se changent pas ici.</div></div>`; }
+function lotAppliquer(){ const cat=UI.lotCat, sub=UI.lotSub||""; if(!UI.txSel||!UI.txSel.size||!cat) return;
+  const paye=catGenre(cat)==="paye", L=DB.transactions.filter(t=>UI.txSel.has(t.id)&&lotPossible(t)), faits=L.filter(t=>!(paye&&t.montant<0)), saut=L.length-faits.length;
+  if(!faits.length){ toast("Une dépense ne peut pas être une paye : rien n'a changé"); return; }
+  const avant=faits.map(t=>[t,t.categorie,t.sousCategorie,t.majLe]), appris=JSON.stringify(DB.trained||{});
+  faits.forEach(t=>{ t.categorie=cat; t.sousCategorie=sub; t.majLe=maintenantISO();
+    if(t.note){ if(!DB.trained) DB.trained={}; DB.trained[t.note.trim().toLowerCase()]=[cat,sub]; } });   /* comme à la Saisie : ce libellé → cette catégorie */
+  UI.txSel=null; save(); render();
+  toast(`${faits.length} opération${faits.length>1?"s":""} → ${cat}${sub?" / "+sub:""} ✅${saut?` · ${saut} dépense${saut>1?"s":""} laissée${saut>1?"s":""} (pas une paye)`:""}`,
+    {libelle:"↩️ Annuler",fn:()=>{ avant.forEach(([t,c,s,m])=>{ t.categorie=c; t.sousCategorie=s; t.majLe=maintenantISO(); }); DB.trained=JSON.parse(appris); save(); render(); toast("Remis comme avant ✅"); }}); }
 function renderTxList(){ const list=txFiltrees();
   const meta=document.getElementById("txMeta");
   if(meta){ const dep=list.filter(estSortie).reduce((a,t)=>a+Math.abs(t.montant),0); const ent=list.filter(estEntree).reduce((a,t)=>a+t.montant,0);
@@ -2238,8 +2271,16 @@ function renderTxList(){ const list=txFiltrees();
     const ailleurs=txCriteres()&&!TXFILTER.date&&!TXFILTER.partout?txFiltrees(true).length-list.length:0;
     if(ailleurs>0) meta.innerHTML+=`<div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>🔎 ${ailleurs} autre${ailleurs>1?"s":""} hors de cette période.</span><button class="btn ghost sm" style="width:auto;padding:3px 10px;font-size:12px" onclick="TXFILTER.partout=true;render()">Les voir</button></div>`; }
   const el=document.getElementById("txlist"); if(!el)return;
+  const sel=UI.txSel, barre=document.getElementById("lotBar");
+  if(barre) barre.innerHTML=sel?lotBarreHTML(list):(list.some(lotPossible)?`<div style="margin-bottom:8px"><button class="btn ghost sm" style="width:auto;padding:3px 10px;font-size:12px" onclick="lotOuvrir()">☑️ Sélectionner pour changer la catégorie</button></div>`:"");
   if(!list.length){ el.innerHTML=`<div class="empty">Aucune opération${txFiltersActive()?' pour ces filtres':''}.</div>`; return; }
   el.innerHTML=list.map(t=>{
+    if(sel){ const ok=lotPossible(t), on=ok&&sel.has(t.id), tr=t.type==="transfer";   /* mode sélection : une case à la place des boutons */
+      return `<div class="tx" style="${ok?"cursor:pointer":"opacity:.45"}" ${ok?`onclick="lotCocher('${t.id}')"`:`title="Ne se change pas ici"`}>
+        <div class="ava" style="${on?"":"background:none;border:2px solid var(--line)"}">${on?"✅":""}</div>
+        <div class="info"><div class="t1">${escH(t.note||t.sousCategorie||t.categorie||(tr?"Transfert":"Opération"))}</div>
+          <div class="t2"><span class="d">${frDateJ(t.date)}</span> · ${tr?"transfert":escH(t.categorie||"sans catégorie")+(t.sousCategorie?" / "+escH(t.sousCategorie):"")}</div></div>
+        <div class="amt ${tr?"":t.montant<0?"neg":"pos"}">${tr?eur(t.montant):(t.montant<0?"":"+")+eur(t.montant)}</div></div>`; }
     if(t.type==="transfer") return `<div class="tx"><div class="ava">⇄</div>
       <div class="info"><div class="t1">${escH(t.note||"Transfert")}${t.observation?' 📝':''}</div><div class="t2"><span class="d">${frDateJ(t.date)}</span>${t.pointe?PT_OK:""} · ${acctHTML(t.from)} → ${acctHTML(t.to)}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
       <div class="amt">${eur(t.montant)}</div>
@@ -4004,11 +4045,12 @@ function viewVerif(){ const E=verifEtat(), VU=30;
   ${bloc("💥 Montant inhabituel","Bien plus que d'habitude pour ce libellé : une virgule oubliée ?",E.gros,
     x=>`<div style="border:1px solid var(--line);border-radius:14px;padding:4px 10px 10px;margin-bottom:10px"><div class="txlist">${verifLigneHTML(x.t,"D'habitude autour de <b>"+eur(x.med)+"</b>")}</div>
       <div style="margin-top:8px">${bon([x.t.id],"✔️ Le montant est juste")}</div></div>`)}
-  ${bloc("🏷️ Sans catégorie","Elles ne comptent dans aucune enveloppe et faussent tes bilans. Ouvre-les (✏️) pour choisir une catégorie.",E.sansCat,t=>verifLigneHTML(t))}
+  ${bloc("🏷️ Sans catégorie",`Elles ne comptent dans aucune enveloppe et faussent tes bilans. Ouvre-les (✏️) pour choisir une catégorie${E.sansCat.length>1?`, ou <button class="btn ghost sm" style="width:auto;padding:3px 10px;font-size:12px" onclick="verifSansCat()">🏷️ classe-les par paquets</button>`:""}.`,E.sansCat,t=>verifLigneHTML(t))}
   ${bloc("🏦 Compte inconnu","Le compte de ces opérations n'existe pas (ou plus) : elles ne comptent dans aucun solde.",E.compte,t=>verifLigneHTML(t))}
   ${bloc("📅 Date improbable","Date absente, très ancienne ou à plus d'un an : une faute de frappe sur l'année ?",E.dates,t=>verifLigneHTML(t))}
   ${bloc("0️⃣ Montant nul","Une opération à 0 € ne sert à rien : corrige son montant ou supprime-la.",E.zero,t=>verifLigneHTML(t))}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('tx')">← Opérations</button><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button></div>`; }
+function verifSansCat(){ go("tx"); TXFILTER={q:"",cat:"__sans__",acct:"",type:"",date:"",montant:"",partout:true}; UI.txSel=new Set(); UI.lotCat=""; UI.lotSub=""; render(); }
 function verifBon(ids){ const L=String(ids).split(",").map(id=>DB.transactions.find(t=>t.id===id)).filter(Boolean); if(!L.length) return;
   const poser=v=>{ L.forEach(t=>{ if(v) t.verifOk=true; else delete t.verifOk; t.majLe=maintenantISO(); }); save(); render(); };
   poser(true); toast("Noté ✅ Je ne te le signalerai plus",{libelle:"↩️ Annuler",fn:()=>poser(false)}); }
@@ -4020,6 +4062,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [55,"04/12","🏷️ Catégorie par paquets","Coche plusieurs opérations et donne-leur une catégorie d'un coup.","Opérations → ☑️ Sélectionner","tx"],
   [54,"04/12","🔎 Chercher partout","La recherche des opérations peut regarder toutes les périodes et toutes les années.","Opérations","tx"],
   [53,"04/12","🎁 Quoi de neuf","Cette page : ce qui change à chaque mise à jour. Pour la rouvrir, touche le numéro de version en haut de l'écran.","",""],
   [52,"04/12","🔍 Vérifier mes opérations","Repère les doublons, les montants bizarres et les opérations sans catégorie.","Opérations","verif"],
