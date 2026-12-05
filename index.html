@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v60 · 05/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v61 · 05/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -2546,6 +2546,24 @@ function calMois(n){ UI.calMois=n?moisPlus((UI.calMois||todayISO().slice(0,7))+"
   const b=document.querySelector('#calCarte [data-cal="'+(n<0?"prec":"suiv")+'"]'); if(b) b.focus(); }   /* au clavier : le focus reste sur la flèche (n=0 : retour à ce mois-ci) */
 function calJour(iso){ UI.calJour=UI.calJour===iso?null:iso; calRendre(); const b=document.querySelector('#calCarte [data-jour="'+iso+'"]'); if(b) b.focus(); }
 function calRendre(){ const el=document.getElementById("calCarte"); if(el) el.outerHTML=calendrierHTML(); else render(); }
+/* 💰 Le solde prévu, jour par jour : le Disponible d'aujourd'hui, plus ou moins tout ce qui est prévu dans « À venir » jusqu'à
+   ce jour-là (même règle que la prévision 🔮 : un virement vers l'épargne sort du Disponible, un virement entre deux comptes du
+   Disponible ne compte pas ; une échéance en retard est comptée comme due aujourd'hui). Ce n'est PAS une promesse : les
+   dépenses du quotidien ne sont pas dedans. On s'arrête là où le calcul deviendrait faux : au jour de la prochaine paye si
+   elle n'est pas prévue dans « À venir » (son montant est inconnu), sinon un mois après la dernière paye prévue.
+   Rend {le(iso) → montant ou null, limite, premierNeg}. */
+function soldePrevu(){ const today=todayISO(), pp=prochainePaye(), dispo=disponible(computeBalances());
+  const ev=[]; DB.future.forEach(f=>{ if(f.statut!=="prévu"||(f.date||"").length!==10) return; let v=f.montant;
+    if(f.type==="transfer"){ const a=isLiquid(f.from), b=isLiquid(f.to); if(a===b) return; v=a?-Math.abs(f.montant):Math.abs(f.montant); }
+    ev.push({d:f.date<today?today:f.date,v}); });
+  ev.sort((a,b)=>a.d.localeCompare(b.d));
+  let limite=null;
+  if(pp.src==="prevue"){ const der=DB.future.filter(x=>x.statut==="prévu"&&x.type!=="transfer"&&x.montant>0&&(x.date||"")>today&&catGenre(x.categorie)==="paye").map(x=>x.date).sort().pop(); limite=moisPlus(der,1); }
+  else if(pp.src!=="mois") limite=pp.date;
+  const le=iso=>{ if(iso<today||(limite&&iso>=limite)) return null; let v=dispo; for(const e of ev){ if(e.d>iso) break; v+=e.v; } return r2(v); };
+  let premierNeg=null, v=dispo; if(v<-0.005) premierNeg=today;
+  else for(const e of ev){ if(limite&&e.d>=limite) break; v+=e.v; if(v<-0.005){ premierNeg=e.d; break; } }
+  return {le,limite,premierNeg,dispo:r2(dispo)}; }
 function calendrierHTML(){ const today=todayISO(), ym=UI.calMois||today.slice(0,7), y=+ym.slice(0,4), m=+ym.slice(5,7)-1;
   const reste=DB.future.filter(f=>f.statut!=="payé"&&f.statut!=="annulé"&&(f.date||"").length===10);
   if(!reste.length) return "";
@@ -2554,24 +2572,33 @@ function calendrierHTML(){ const today=todayISO(), ym=UI.calMois||today.slice(0,
         entre=L=>r2(L.filter(f=>f.type!=="transfer"&&f.montant>0).reduce((a,f)=>a+f.montant,0));
   const pp=prochainePaye(), jPaye=pp&&pp.src!=="mois"?(pp.prevue||pp.date):"";   /* « mois » = aucune paye connue : rien à marquer */
   /* le jour ouvert n'a plus rien (échéance annulée ou supprimée depuis son détail) : on le referme */
-  if(UI.calJour&&UI.calJour.slice(0,7)===ym&&!(par[UI.calJour]||[]).length&&UI.calJour!==jPaye) UI.calJour=null;
+  if(UI.calJour&&UI.calJour.slice(0,7)===ym&&!(par[UI.calJour]||[]).length&&UI.calJour!==jPaye&&UI.calJour<today) UI.calJour=null;
+  const SP=soldePrevu();
   const vieux=ym===today.slice(0,7)?reste.filter(f=>f.date<ym+"-01").length:0;   /* en retard depuis un mois d'avant : hors de cette grille */
   const nbJ=new Date(y,m+1,0).getDate(), vide=(new Date(y,m,1).getDay()+6)%7;   /* la semaine commence le lundi */
   const court=v=>v>=10000?Math.round(v/1000)+"k":v>=1000?(Math.round(v/100)/10+"k").replace(".",","):v<0.5?"<1":String(Math.round(v));
   let cases='<span></span>'.repeat(vide);
   for(let j=1;j<=nbJ;j++){ const iso=ym+"-"+String(j).padStart(2,"0"), L=par[iso]||[], s=sort(L), e=entre(L), tr=L.some(f=>f.type==="transfer"), paye=iso===jPaye;
-    const auj=iso===today, ouvert=UI.calJour===iso, retard=L.length&&iso<today, vivant=L.length||paye;
-    const dit=frDateJ(iso)+(L.length?" : "+L.length+" échéance"+(L.length>1?"s":"")+(s?", "+eur(s)+" à payer":"")+(e?", "+eur(e)+" à recevoir":""):"")+(paye?" · jour de paye":"");
+    const auj=iso===today, ouvert=UI.calJour===iso, retard=L.length&&iso<today, vivant=L.length||paye||iso>=today, rouge=iso===SP.premierNeg;   /* tout jour à venir se touche : on y lit le solde prévu */
+    const dit=frDateJ(iso)+(L.length?" : "+L.length+" échéance"+(L.length>1?"s":"")+(s?", "+eur(s)+" à payer":"")+(e?", "+eur(e)+" à recevoir":""):"")+(paye?" · jour de paye":"")+(rouge?" · le solde prévu passe sous zéro":"");
     cases+=`<button type="button" data-jour="${iso}" ${vivant?`onclick="calJour('${iso}')"`:"disabled"} aria-label="${escH(dit)}" ${ouvert?'aria-pressed="true"':""}
-      style="min-height:46px;padding:3px 0;border-radius:12px;font:inherit;color:var(--text);cursor:${vivant?"pointer":"default"};border:${auj?"2px solid var(--accent)":"1px solid "+(vivant?"var(--line)":"transparent")};background:${ouvert?"var(--surface-2)":"transparent"};display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px;opacity:${iso<today&&!L.length?".45":"1"}">
+      style="min-height:46px;padding:3px 0;border-radius:12px;font:inherit;color:var(--text);cursor:${vivant?"pointer":"default"};border:${rouge?"2px solid var(--neg)":auj?"2px solid var(--accent)":"1px solid "+(L.length||paye?"var(--line)":"transparent")};background:${ouvert?"var(--surface-2)":"transparent"};display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px;opacity:${iso<today&&!L.length?".45":"1"}">
       <span style="font-size:12.5px;font-weight:${auj?800:600}">${j}</span>
       ${s?`<span style="font-size:10px;font-weight:700;color:${retard?"var(--warn)":"var(--neg)"}">−${court(s)}</span>`:""}
       ${e?`<span style="font-size:10px;font-weight:700;color:var(--pos)">+${court(e)}</span>`:""}
       ${paye&&!e?`<span style="font-size:10px">💶</span>`:tr&&!s&&!e?`<span style="font-size:10px">⇄</span>`:""}</button>`; }
   const duMois=Object.keys(par).reduce((a,k)=>a.concat(par[k]),[]), tot=sort(duMois), rent=entre(duMois);
   const J=UI.calJour&&UI.calJour.slice(0,7)===ym?UI.calJour:null, LJ=J?(par[J]||[]):[];
+  const vJ=J?SP.le(J):null;
+  const soldeJ=!J||J<today?"":vJ==null
+    ? `<div class="muted" style="font-size:12px;margin-top:8px;padding:9px 11px;border-radius:14px;background:var(--surface-2)">💰 Le solde prévu s'arrête ${pp.src==="prevue"?"un mois après ta dernière paye prévue":"à ta prochaine paye"} : ${pp.src==="prevue"?"au-delà, il manquerait les payes suivantes.":"son montant n'est pas connu. Prévois-la dans « ➕ Prévoir un paiement » (↑ Revenu) pour voir plus loin."}</div>`
+    : `<div style="font-size:13px;margin-top:8px;padding:9px 11px;border-radius:14px;background:var(--surface-2)">💰 ${J===today?"Ce soir":"Ce soir-là"}, après les paiements prévus : <b style="color:${vJ<-0.005?"var(--neg)":"var(--pos)"}">${eur(vJ)}</b>
+        <div class="muted" style="font-size:11px;margin-top:2px">Ton disponible d'aujourd'hui (${eur(SP.dispo)}), moins ce qui est prévu d'ici là. Tes dépenses de tous les jours ne sont pas comptées.</div></div>`;
+  const alerte=!SP.premierNeg?"":`<div style="font-size:12.5px;margin-top:8px;color:var(--neg);font-weight:650;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>⚠️ ${SP.premierNeg===today?"Ton disponible est déjà sous zéro.":"Avec ce qui est prévu, tu passes sous zéro le "+frDateJ(SP.premierNeg)+"."}</span>
+    ${SP.premierNeg!==J?`<button type="button" class="btn ghost sm" style="width:auto;padding:7px 12px;font-size:12.5px" onclick="UI.calMois='${SP.premierNeg.slice(0,7)}';calJour('${SP.premierNeg}')">Voir ce jour</button>`:""}</div>`;
   const detail=!J?"":`<div role="region" aria-live="polite" aria-label="Le ${escH(frDateJ(J))}"><div class="mois-sep" style="margin-top:12px"><span>${frDateJ(J)}${J===jPaye?" · 💶 jour de paye"+(pp.src==="prevue"?"":" (estimé)"):""}</span><span>${LJ.length?(sort(LJ)?"−"+eur(sort(LJ)):"")+(entre(LJ)?" +"+eur(entre(LJ)):""):""}</span></div>
-    ${LJ.length?LJ.map(f=>fitemHTML(f,today,true)).join(""):`<div class="muted" style="font-size:12.5px;margin:4px 0">Aucun paiement prévu ce jour-là.</div>`}</div>`;
+    ${LJ.length?LJ.map(f=>fitemHTML(f,today,true)).join(""):`<div class="muted" style="font-size:12.5px;margin:4px 0">Aucun paiement prévu ce jour-là.</div>`}
+    ${soldeJ}</div>`;
   return `<div class="card" id="calCarte"><h2>🗓️ Calendrier</h2>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
       <button type="button" class="btn ghost sm" style="width:auto;padding:7px 14px;font-size:14px" data-cal="prec" aria-label="Mois précédent" onclick="calMois(-1)">‹</button>
@@ -2580,8 +2607,9 @@ function calendrierHTML(){ const today=todayISO(), ym=UI.calMois||today.slice(0,
     <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center">
       ${["L","M","M","J","V","S","D"].map(x=>`<span class="muted" style="font-size:10.5px;font-weight:700">${x}</span>`).join("")}${cases}</div>
     ${detail}
+    ${alerte}
     ${vieux?`<div style="font-size:12px;margin-top:8px;color:var(--warn);font-weight:650">⏰ ${vieux} en retard depuis un mois d'avant : touche ‹ pour ${vieux>1?"les":"le"} voir.</div>`:""}
-    ${J?"":`<div class="muted" style="font-size:11.5px;margin-top:8px">Touche un jour pour voir ce qui tombe. <span class="neg">−</span> à payer · <span class="pos">+</span> à recevoir · ⇄ virement entre tes comptes · 💶 prochaine paye.</div>`}
+    ${J?"":`<div class="muted" style="font-size:11.5px;margin-top:8px">Touche un jour pour voir ce qui tombe et le solde prévu ce soir-là. <span class="neg">−</span> à payer · <span class="pos">+</span> à recevoir · ⇄ virement entre tes comptes · 💶 prochaine paye.</div>`}
     ${ym!==today.slice(0,7)?`<div style="margin-top:8px"><button type="button" class="btn ghost sm" style="width:auto;padding:7px 12px;font-size:12.5px" onclick="calMois(0)">↩︎ Revenir à ce mois-ci</button></div>`:""}
   </div>`; }
 function viewPaiements(){
@@ -4280,6 +4308,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [61,"05/12","💰 Solde prévu jour par jour","Dans le calendrier, touche un jour : tu vois ce qu'il te restera ce soir-là après les paiements prévus, et le jour où tu passerais sous zéro est entouré en rouge.","À venir → 🗓️ Calendrier","avenir"],
   [60,"05/12","🛠️ Relecture du jour","Le partage d'un ticket, le calendrier et les moyennes ont été relus : une vingtaine de petits défauts sont corrigés.","",""],
   [59,"05/12","🗓️ Calendrier des paiements","Tes paiements à venir sur un calendrier : les jours chargés se voient d'un coup d'œil, et touche un jour pour le détail.","À venir → 🗓️ Calendrier","avenir"],
   [58,"05/12","✂️ Partager un ticket","Un ticket avec des courses et un vêtement ? Partage-le : chaque part va dans sa catégorie, le total ne change pas.","Saisie → ✂️ Ajouter et partager, ou ✏️ sur une opération","saisie"],
