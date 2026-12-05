@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v57 · 05/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v58 · 05/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1374,11 +1374,11 @@ function renderNav(){
 }
 function go(tab){ if(UI.avantBilan&&tab!=="rapport"&&tab!=="annee"){ UI.year=UI.avantBilan.y; UI.month=UI.avantBilan.m; UI.avantBilan=null; }
   if(UI.filtreAuto){ UI.filtreAuto=false; TXFILTER={q:"",cat:"",acct:"",type:"",date:"",montant:"",partout:false}; }
-  UI.neufs=null;
+  UI.neufs=null; if(tab!=="partage") UI.partage=null;
   UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.txSel=null; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
-  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,neuf:viewNeuf,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
+  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,neuf:viewNeuf,partage:viewPartage,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
   m.innerHTML=v();
   updateTop();
   if(UI.tab==="dash") drawBars("barsDash");
@@ -1826,6 +1826,8 @@ function viewSaisie(){
       <button type="button" class="btn ghost sm" style="width:auto;padding:7px 12px;font-size:12.5px" title="Ce n'est pas ça : l'opération ne compte plus pour cette dette" onclick="saisieDetacher()">✂️ Détacher</button></div>`:""}
     ${body}
     <button class="btn" onclick="saveTx()">${editing?"💾 Enregistrer":"✅ Ajouter"}</button>
+    ${editing&&ticketDe(UI.edit)?ticketFicheHTML(UI.edit):""}
+    ${t==="dep"?`<button class="btn ghost" onclick="saveEtPartager()" style="margin-top:8px" title="Un ticket avec plusieurs sortes d'achats : chaque part va dans sa catégorie">✂️ ${editing?"Enregistrer et partager":"Ajouter et partager"} entre plusieurs catégories</button>`:""}
     ${editing?`<button class="btn ghost" onclick="dupTx(UI.edit.id)" style="margin-top:8px" title="Ouvre une copie à la date d'aujourd'hui ; celle-ci ne change pas">📄 Refaire la même aujourd'hui</button>`:""}
     ${editing||e.copie?`<button class="btn ghost" onclick="go(UI.retour||'tx')" style="margin-top:8px">Annuler</button>`:""}
   </div>`;
@@ -2165,6 +2167,9 @@ function commit(obj,eid,dest,detail){
   const old=eid?DB.transactions.find(t=>t.id===eid):null;   /* version d'avant, pour corriger les décomptes d'espèces */
   if(old&&old.verifOk&&old.date===obj.date&&memesEffets(old,obj)) obj.verifOk=true;   /* 🔍 « C'est bon » : gardé tant que ni la date, ni le montant, ni le compte ne changent */
   if(old&&old.pointe&&memesEffets(old,obj)) obj.pointe=true;   /* 🏦 pointée avec la banque : le ✓ reste tant que ni le montant ni le compte ne changent */
+  if(old&&old.ticket) obj.ticket=old.ticket;   /* 🧾 une part d'un ticket partagé le reste quand on la corrige */
+  if(UI.partageApres){ UI.partageApres=false;   /* ✂️ « … et partager » : la page de partage s'ouvre ensuite */
+    if(partagePossible(obj)){ UI.partage=partageNeuf(obj.id,dest); dest="partage"; } else UI.partageRefus=true; }
   obj.majLe=maintenantISO();
   const fait=(eid?"Modifié ✅":"Opération ajoutée ✅")+(detail?" · "+detail:"");   /* detail : ce que ça a fait sur une dette */
   if(eid){ const i=DB.transactions.findIndex(t=>t.id===eid); if(i>=0)DB.transactions[i]=obj; else DB.transactions.push(obj); }
@@ -2297,7 +2302,99 @@ function lotAppliquer(){ const cat=UI.lotCat, sub=UI.lotSub||""; if(!UI.txSel||!
       avant.forEach(a=>{ const t=DB.transactions.find(x=>x.id===a.id); if(!t) return; t.categorie=a.c; t.sousCategorie=a.s; if(a.eu) t.compte=a.cpt; else delete t.compte; t.majLe=maintenantISO(); n++; });
       if(!DB.trained) DB.trained={}; Object.keys(appris).forEach(k=>{ if(appris[k]===undefined) delete DB.trained[k]; else DB.trained[k]=appris[k]; });
       save(); render(); toast(n===avant.length?"Remis comme avant ✅":n+" opération"+(n>1?"s":"")+" sur "+avant.length+" remise"+(n>1?"s":"")); }}); }
-function renderTxList(){ const list=txFiltrees();
+/* ===================== ✂️ PARTAGER UN TICKET ENTRE PLUSIEURS CATÉGORIES =====================
+   Un passage en caisse avec plusieurs sortes d'achats (courses + vêtement). Le plus simple et le plus sûr : le ticket devient
+   PLUSIEURS opérations ordinaires (même date, même libellé, même compte), une par catégorie, reliées par le même champ
+   `ticket` (= l'identifiant de l'opération d'origine). Enveloppes, bilans, export, soldes : rien d'autre à changer, chaque part
+   est une dépense comme une autre, et le total ne bouge pas. `ticket` ne sert qu'à l'affichage (🧾 dans la liste) et à
+   « Réunir ». Ne se partage pas : une entrée, un transfert, de l'épargne, de l'argent prêté ou rendu, une opération rattachée
+   à une dette, ou une dépense en espèces avec son détail billets/pièces (le détail ne se coupe pas). */
+function partagePossible(t){ return !!t&&lotPossible(t)&&t.montant<-0.005&&!t.esp; }
+function partageCats(){ return lotCats().filter(c=>genreDe(c)==="depense"); }
+function partageNeuf(id,retour){ return {id,retour:retour||"tx",parts:[{m:"",cat:"",sub:""}]}; }
+function partageLire(txt){ const v=parseFloat(String(txt||"").replace(/\s/g,"").replace(",",".")); return v>0?r2(v):0; }
+function ticketsInfo(){ const T={}; DB.transactions.forEach(t=>{ if(!t.ticket) return; const k=T[t.ticket]||(T[t.ticket]={tot:0,n:0,ids:[]}); k.tot=r2(k.tot+Math.abs(t.montant)); k.n++; k.ids.push(t.id); }); return T; }
+function ticketDe(t){ const k=t&&t.ticket&&ticketsInfo()[t.ticket]; return k&&k.n>1?k:null; }   /* le ticket d'une part, s'il a encore plusieurs parts */
+function effetsSomme(L){ const e={}; L.forEach(x=>{ const f=effetsComptes(x); Object.keys(f).forEach(k=>{ e[k]=(e[k]||0)+f[k]; }); }); return e; }
+function effetsEgaux(x,y){ return [...new Set([...Object.keys(x),...Object.keys(y)])].every(k=>Math.abs((x[k]||0)-(y[k]||0))<0.005); }
+async function saveEtPartager(){ UI.partageApres=true; UI.partageRefus=false;
+  try{ await saveTx(); } finally{ UI.partageApres=false; }
+  if(UI.partageRefus){ UI.partageRefus=false; toast("Enregistrée ✅ · mais elle ne se partage pas (argent prêté ou rendu, épargne, dette, ou espèces détaillées)"); } }
+function partageReste(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id===P.id); if(!t) return 0;
+  return r2(Math.abs(t.montant)-P.parts.reduce((a,p)=>a+partageLire(p.m),0)); }
+function partageMaj(){ const el=document.getElementById("partReste"); if(!el) return; const r=partageReste();
+  el.textContent=eur(r); el.style.color=r>0.005?"var(--text)":"var(--neg)"; }
+function partagePlus(){ UI.partage.parts.push({m:"",cat:"",sub:""}); render();
+  const L=document.querySelectorAll("#main input[data-part]"); if(L.length) L[L.length-1].focus(); }
+function partageMoins(i){ UI.partage.parts.splice(i,1); if(!UI.partage.parts.length) UI.partage.parts.push({m:"",cat:"",sub:""}); render(); }
+function viewPartage(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id===P.id);
+  if(!t||!partagePossible(t)) return `<div class="pagehead">✂️ Partager un ticket</div><div class="card"><div class="empty">Rien à partager ici.</div>
+    <button class="btn ghost" onclick="go('tx')">← Retour aux opérations</button></div>`;
+  const cats=partageCats(), tot=Math.abs(t.montant), reste=partageReste();
+  const opt=sel=>`<option value="">— Catégorie —</option>`+cats.map(c=>`<option value="${escH(c.name)}" ${sel===c.name?"selected":""}>${escH(c.emoji||"")} ${escH(c.name)}</option>`).join("");
+  return `<div class="pagehead">✂️ Partager un ticket</div>
+  <div class="card">
+    <div style="font-weight:700;font-size:15px">${escH(t.note||t.sousCategorie||t.categorie||"Opération")}</div>
+    <div class="muted" style="font-size:12.5px;margin:2px 0 12px">${frDateJ(t.date)} · ${acctHTML(resolveAccount(t))} · total <b>${eur(tot)}</b></div>
+    ${P.parts.map((p,i)=>`<div style="border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:13px">Part ${i+1}</b>
+        <div class="field" style="margin:0;flex:1;min-width:0"><input data-part="${i}" inputmode="decimal" placeholder="Montant €" value="${escH(p.m)}" oninput="UI.partage.parts[${i}].m=this.value;partageMaj()" aria-label="Montant de la part ${i+1}"></div>
+        <button class="del" title="Retirer cette part" aria-label="Retirer la part ${i+1}" onclick="partageMoins(${i})">✕</button></div>
+      <div class="row2">
+        <div class="field" style="margin:0"><select aria-label="Catégorie de la part ${i+1}" onchange="UI.partage.parts[${i}].cat=this.value;UI.partage.parts[${i}].sub='';render()">${opt(p.cat)}</select></div>
+        <div class="field" style="margin:0"><select aria-label="Sous-catégorie de la part ${i+1}" onchange="UI.partage.parts[${i}].sub=this.value" ${p.cat?"":"disabled"}>${subOptions(p.cat,p.sub,false)}</select></div></div></div>`).join("")}
+    <button class="btn ghost" onclick="partagePlus()">➕ Une autre part</button>
+    <div style="margin:12px 0;padding:10px 12px;border-radius:14px;background:var(--surface-2);font-size:13.5px;display:flex;justify-content:space-between;gap:10px">
+      <span>Le reste, dans <b>${escH(catEmoji(t.categorie))} ${escH(t.categorie||"sans catégorie")}${t.sousCategorie?" / "+escH(t.sousCategorie):""}</b></span>
+      <b id="partReste" style="white-space:nowrap;color:${reste>0.005?"var(--text)":"var(--neg)"}">${eur(reste)}</b></div>
+    <button class="btn" onclick="partageValider()">✂️ Partager</button>
+    <button class="btn ghost" onclick="go(UI.partage.retour||'tx')" style="margin-top:8px">Annuler</button>
+    <div class="muted" style="font-size:11.5px;margin-top:10px">Chaque part devient une opération à part : même date, même libellé, même compte. Le total du ticket ne change pas, tes soldes non plus. Tu pourras réunir le ticket depuis ✏️ sur une de ses parts.</div>
+  </div>`; }
+function partageValider(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id===P.id); if(!t||!partagePossible(t)){ go("tx"); return; }
+  const parts=P.parts.filter(p=>String(p.m||"").trim()||p.cat).map(p=>({m:partageLire(p.m),cat:p.cat,sub:p.sub||""}));
+  if(!parts.length){ toast("Indique au moins une part : son montant et sa catégorie"); return; }
+  if(parts.some(p=>!(p.m>0))){ toast("Il manque le montant d'une part"); return; }
+  if(parts.some(p=>!p.cat)){ toast("Il manque la catégorie d'une part"); return; }
+  const tot=r2(Math.abs(t.montant)), reste=r2(tot-parts.reduce((a,p)=>a+p.m,0));
+  if(reste<-0.005){ toast("Les parts dépassent le total du ticket ("+eur(tot)+")"); return; }
+  if(reste<0.005){ toast("Il ne reste rien dans "+(t.categorie||"la première catégorie")+" : laisse-lui une part, ou change simplement la catégorie"); return; }
+  /* comme pour le changement par paquets : une vieille opération sans compte enregistré le déduit de sa catégorie → on le fige */
+  const avant=effetsComptes(t), sauve={montant:t.montant,eu:"compte" in t,cpt:t.compte,euT:"ticket" in t,tk:t.ticket,maj:t.majLe};
+  if(!t.compte||!acct(t.compte)) t.compte=resolveAccount(t);
+  const T=t.ticket||t.id, quand=maintenantISO();
+  const neufs=parts.map(p=>{ const o={id:uid(),date:t.date,montant:-p.m,note:t.note||"",categorie:p.cat,sousCategorie:p.sub,compte:t.compte,moyen:t.moyen||"",observation:"",periode:"",ticket:T,majLe:quand};
+    if(t.pointe) o.pointe=true; return o; });   /* déjà pointée avec la banque : ses parts aussi */
+  t.montant=-reste; t.ticket=T; t.majLe=quand;
+  const remettre=()=>{ t.montant=sauve.montant; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; if(sauve.euT) t.ticket=sauve.tk; else delete t.ticket; t.majLe=sauve.maj; };
+  if(!effetsEgaux(avant,effetsSomme([t].concat(neufs)))){ remettre(); toast("Ce partage aurait changé un solde : rien n'a été fait"); return; }   /* par sécurité */
+  const i=DB.transactions.indexOf(t); DB.transactions.splice(i+1,0,...neufs);
+  const ids=neufs.map(o=>o.id), idT=t.id, retour=P.retour||"tx";
+  save(); go(retour);
+  toast(`Ticket partagé en ${neufs.length+1} ✅`,{libelle:"↩️ Annuler",fn:()=>{ const o=DB.transactions.find(x=>x.id===idT);   /* par identifiant : une synchro a pu remplacer DB */
+    const la=DB.transactions.filter(x=>ids.indexOf(x.id)>=0); if(!o||la.length!==ids.length){ toast("Impossible d'annuler : le ticket a changé entre-temps"); return; }
+    o.montant=-r2(Math.abs(o.montant)+la.reduce((a,x)=>a+Math.abs(x.montant),0)); if(!sauve.eu) delete o.compte; if(sauve.euT) o.ticket=sauve.tk; else delete o.ticket; o.majLe=maintenantISO();
+    DB.transactions=DB.transactions.filter(x=>ids.indexOf(x.id)<0); save(); render(); toast("Ticket remis en une seule opération ✅"); }}); }
+/* dans la fiche d'une part : rappeler le ticket, et proposer de le réunir */
+function ticketFicheHTML(t){ const k=ticketDe(t); if(!k) return "";
+  return `<div class="muted" style="font-size:12.5px;margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>🧾 Une des <b>${k.n}</b> parts d'un ticket de <b>${eur(k.tot)}</b>.</span>
+    <button type="button" class="btn ghost sm" style="width:auto;padding:7px 12px;font-size:12.5px" title="Les parts redeviennent une seule opération, dans la catégorie de celle-ci" onclick="ticketReunir('${t.id}')">🔗 Réunir le ticket</button></div>`; }
+/* 🔗 Réunir : les autres parts sont supprimées et leur montant revient dans celle-ci (qui garde sa catégorie). Seulement si
+   toutes les parts sont restées de simples dépenses sur le même compte : sinon les soldes bougeraient. */
+function ticketReunir(id){ const t=DB.transactions.find(x=>x.id===id), k=ticketDe(t); if(!k) return;
+  const L=DB.transactions.filter(x=>x.ticket===t.ticket), autres=L.filter(x=>x!==t), cpt=resolveAccount(t);
+  if(L.some(x=>!partagePossible(x)||resolveAccount(x)!==cpt)){ toast("Les parts ne sont plus de simples dépenses sur le même compte : réunis-les à la main"); return; }
+  const avant=effetsSomme(L), sauve={montant:t.montant,tk:t.ticket,maj:t.majLe,eu:"compte" in t,cpt:t.compte}, copies=autres.map(x=>JSON.parse(JSON.stringify(x)));
+  if(!t.compte||!acct(t.compte)) t.compte=cpt;
+  t.montant=-r2(L.reduce((a,x)=>a+Math.abs(x.montant),0)); delete t.ticket; t.majLe=maintenantISO();
+  if(!effetsEgaux(avant,effetsComptes(t))){ t.montant=sauve.montant; t.ticket=sauve.tk; t.majLe=sauve.maj; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; toast("Réunir aurait changé un solde : rien n'a été fait"); return; }
+  const idsA=autres.map(x=>x.id), idT=t.id, retour=UI.retour||"tx";
+  DB.transactions=DB.transactions.filter(x=>idsA.indexOf(x.id)<0); save(); go(retour);
+  toast(`Ticket réuni : ${eur(Math.abs(t.montant))} en ${t.categorie||"sans catégorie"} ✅`,{libelle:"↩️ Annuler",fn:()=>{ const o=DB.transactions.find(x=>x.id===idT);
+    if(!o||DB.transactions.some(x=>idsA.indexOf(x.id)>=0)){ toast("Impossible d'annuler : le ticket a changé entre-temps"); return; }
+    o.montant=sauve.montant; o.ticket=sauve.tk; o.majLe=maintenantISO(); if(!sauve.eu) delete o.compte;
+    const i=DB.transactions.indexOf(o); DB.transactions.splice(i+1,0,...copies); save(); render(); toast("Parts remises comme avant ✅"); }}); }
+function renderTxList(){ const list=txFiltrees(), TK=ticketsInfo(), tk=t=>{ const k=t.ticket&&TK[t.ticket]; return k&&k.n>1?` · 🧾 ticket de ${eur(k.tot)}`:""; };
   const meta=document.getElementById("txMeta");
   if(meta){ const dep=list.filter(estSortie).reduce((a,t)=>a+Math.abs(t.montant),0); const ent=list.filter(estEntree).reduce((a,t)=>a+t.montant,0);
     meta.innerHTML=`<b>${list.length}</b> opération${list.length>1?'s':''}`+(dep?` · <span class="neg">−${eur0(dep)}</span>`:'')+(ent?` · <span class="pos">+${eur0(ent)}</span>`:'')+(TXFILTER.partout&&!TXFILTER.date?" · toutes périodes":"");
@@ -2325,7 +2422,7 @@ function renderTxList(){ const list=txFiltrees();
     const dep=t.montant<0;
     return `<div class="tx"><div class="ava">${escH(catEmoji(t.categorie))}</div>
       <div class="info"><div class="t1">${escH(t.note||t.sousCategorie||t.categorie||"Opération")}${t.observation?' 📝':''}</div>
-        <div class="t2"><span class="d">${frDateJ(t.date)}</span>${t.pointe?PT_OK:""} · ${isRemb(t)?"↩️ remboursement · ":isArgentTx(t)?"🤝 ":""}${escH(t.categorie||"—")}${t.sousCategorie?" / "+escH(t.sousCategorie):""} · ${acctHTML(resolveAccount(t))}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
+        <div class="t2"><span class="d">${frDateJ(t.date)}</span>${t.pointe?PT_OK:""} · ${isRemb(t)?"↩️ remboursement · ":isArgentTx(t)?"🤝 ":""}${escH(t.categorie||"—")}${t.sousCategorie?" / "+escH(t.sousCategorie):""} · ${acctHTML(resolveAccount(t))}${tk(t)}${t.esp?'<br>💵 '+espLabel(t.esp):''}</div></div>
       <div class="amt ${dep?'neg':'pos'}">${dep?"":"+"}${eur(t.montant)}</div>
       <button class="del dup" title="Refaire la même aujourd'hui" onclick="dupTx('${t.id}')">📄</button><button class="del" title="Modifier" onclick="editTx('${t.id}')">✏️</button><button class="del" title="Supprimer" onclick="delTx('${t.id}')">🗑️</button></div>`;
   }).join("");
@@ -4078,7 +4175,7 @@ function verifEtat(){ const D={}, par={}, E={doublons:[],gros:[],sansCat:[],comp
       if(t.montant<0&&cleLib(t.note)){ const k=cleLib(t.note); (par[k]||(par[k]=[])).push(t); } }
     const k=verifCle(t); (D[k]||(D[k]=[])).push(t); });
   /* un groupe est signalé tant qu'un de ses membres n'a pas reçu « C'est normal » : un troisième café saisi par erreur ressort */
-  Object.values(D).forEach(g=>{ if(g.length>1&&g.some(t=>!t.verifOk)) E.doublons.push(g); });
+  Object.values(D).forEach(g=>{ if(g.length>1&&g.some(t=>!t.verifOk)&&!(g[0].ticket&&g.every(t=>t.ticket===g[0].ticket))) E.doublons.push(g); });   /* deux parts égales d'un même ticket : voulu */
   E.doublons.sort((a,b)=>(b[0].date||"").localeCompare(a[0].date||""));
   /* montant inhabituel : au moins 4 dépenses sous ce libellé, et celle-ci vaut 10 fois le montant du milieu (et 50 € au moins) */
   Object.values(par).forEach(g=>{ if(g.length<4) return; const v=g.map(t=>Math.abs(t.montant)).sort((a,b)=>a-b), med=v[Math.floor((v.length-1)/2)];
@@ -4124,6 +4221,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [58,"05/12","✂️ Partager un ticket","Un ticket avec des courses et un vêtement ? Partage-le : chaque part va dans sa catégorie, le total ne change pas.","Saisie → ✂️ Ajouter et partager, ou ✏️ sur une opération","saisie"],
   [57,"05/12","📊 Des moyennes plus justes","Le mois en cours n'entre plus dans tes moyennes : elles ne baissent plus en début de mois, et les limites proposées non plus.","Bilan du mois → Mon train de vie","rapport"],
   [56,"05/12","🛠️ Relecture et corrections","La prévision ne se trompe plus le jour de la paye, le code à l'ouverture est plus solide, et une vingtaine de petits défauts sont corrigés.","",""],
   [55,"04/12","🏷️ Catégorie par paquets","Coche plusieurs opérations et donne-leur une catégorie d'un coup.","Opérations → ☑️ Sélectionner","tx"],
