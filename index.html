@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v61 · 05/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v62 · 05/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -2171,13 +2171,16 @@ function commit(obj,eid,dest,detail){
   /* 🧾 une part d'un ticket partagé le reste quand on la corrige — tant qu'elle reste une simple dépense sur le même compte
      (devenue entrée, transfert, ou passée sur un autre compte : elle quitte le ticket, sinon son total et « Réunir » seraient faux) */
   if(old&&old.ticket&&partagePossible(obj)&&resolveAccount(obj)===resolveAccount(old)) obj.ticket=old.ticket;
+  const tkRef=old&&old.ticket?ticketRef(old.ticket):null, tkTot=!(old&&old.ticket)?null:tkRef?tkRef.ticketTot:ticketSomme(old.ticket);   /* 🛟 le total du ticket avant cette correction (ticket d'avant la v62 : la somme de ses parts) */
   let refus="";
   if(UI.partageApres){ UI.partageApres=false;   /* ✂️ « … et partager » : la page de partage s'ouvre ensuite */
     if(partagePossible(obj)){ UI.partage=partageNeuf(obj.id,dest); dest="partage"; } else refus=" · ✂️ elle ne se partage pas (argent prêté ou rendu, épargne, dette, ou espèces détaillées)"; }
   obj.majLe=maintenantISO();
+  if(obj.ticket&&tkTot!==null){ obj.ticketTot=r2(tkTot+Math.abs(obj.montant)-Math.abs(old.montant)); obj.ticketLe=obj.majLe; }   /* 🛟 montant d'une part corrigé ici : le total du ticket suit */
   const fait=(eid?"Modifié ✅":"Opération ajoutée ✅")+(detail?" · "+detail:"")+refus;   /* detail : ce que ça a fait sur une dette */
   if(eid){ const i=DB.transactions.findIndex(t=>t.id===eid); if(i>=0)DB.transactions[i]=obj; else DB.transactions.push(obj); }
   else DB.transactions.push(obj);
+  if(old&&old.ticket&&!obj.ticket&&tkTot!==null) ticketPoser(old.ticket,tkTot-Math.abs(old.montant));   /* 🛟 la part a quitté le ticket */
   toast(fait);
   detteSuitEmprunt(old,obj);   /* l'opération d'emprunt d'une dette corrigée : la dette suit (montant, date, personne) */
   /* apprentissage : ce libellé → cette catégorie (reproposé la prochaine fois) */
@@ -2320,6 +2323,18 @@ function partageLire(txt){ let x=String(txt||"").replace(/[\s\u00a0\u202f€]/g,
   if(!/^\d+(\.\d{1,2})?$/.test(x)) return 0; const v=parseFloat(x); return v>0?r2(v):0; }
 function ticketsInfo(){ const T={}; DB.transactions.forEach(t=>{ if(!t.ticket) return; const k=T[t.ticket]||(T[t.ticket]={tot:0,n:0,ids:[]}); k.tot=r2(k.tot+Math.abs(t.montant)); k.n++; k.ids.push(t.id); }); return T; }
 function ticketDe(t){ const k=t&&t.ticket&&ticketsInfo()[t.ticket]; return k&&k.n>1?k:null; }   /* le ticket d'une part, s'il a encore plusieurs parts */
+/* 🛟 Garde-fou : chaque ticket retient son total (`ticketTot`, daté par `ticketLe`) ; celui qui fait foi est le plus récent
+   de ses parts. Ce qu'on fait ICI (partager, corriger une part, la supprimer) le tient à jour ; une synchro entre deux appareils
+   qui ramène une part ou en perd une, non : la somme des parts ne colle plus, et « Vérifier mes opérations » le signale.
+   On ne touche jamais au `majLe` d'une autre part (il ordonne les opérations et départage les fusions). */
+function ticketParts(T){ return DB.transactions.filter(x=>x.ticket===T); }
+function ticketSomme(T){ return r2(ticketParts(T).reduce((a,x)=>a+Math.abs(x.montant),0)); }
+function ticketRef(T){ let ref=null; ticketParts(T).forEach(x=>{ if(typeof x.ticketTot==="number"&&(!ref||(x.ticketLe||"")>(ref.ticketLe||""))) ref=x; }); return ref; }
+function ticketPoser(T,tot){ const L=ticketParts(T); if(!L.length||typeof tot!=="number"||isNaN(tot)) return ()=>{};   /* rend de quoi remettre comme avant */
+  const x=L.reduce((a,b)=>(b.ticketLe||"")>(a.ticketLe||"")?b:a), id=x.id, av={eu:"ticketTot" in x,tot:x.ticketTot,le:x.ticketLe};
+  x.ticketTot=r2(tot); x.ticketLe=maintenantISO();
+  return ()=>{ const o=DB.transactions.find(y=>y.id===id); if(!o) return; if(av.eu){ o.ticketTot=av.tot; o.ticketLe=av.le; } else { delete o.ticketTot; delete o.ticketLe; } }; }
+function ticketOublier(o){ delete o.ticket; delete o.ticketTot; delete o.ticketLe; }
 function effetsSomme(L){ const e={}; L.forEach(x=>{ const f=effetsComptes(x); Object.keys(f).forEach(k=>{ e[k]=(e[k]||0)+f[k]; }); }); return e; }
 function effetsEgaux(x,y){ return [...new Set([...Object.keys(x),...Object.keys(y)])].every(k=>Math.abs((x[k]||0)-(y[k]||0))<0.005); }
 async function saveEtPartager(){ UI.partageApres=true; try{ await saveTx(); } finally{ UI.partageApres=false; } }   /* un refus est dit dans le message de commit() */
@@ -2365,22 +2380,23 @@ function partageValider(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id
   if(reste<-0.005){ toast("Les parts dépassent le total du ticket ("+eur(tot)+")"); return; }
   if(reste<0.005){ toast("Il ne reste rien dans "+(t.categorie||"la première catégorie")+" : laisse-lui une part, ou change simplement la catégorie"); return; }
   /* comme pour le changement par paquets : une vieille opération sans compte enregistré le déduit de sa catégorie → on le fige */
-  const avant=effetsComptes(t), sauve={montant:t.montant,eu:"compte" in t,cpt:t.compte,euT:"ticket" in t,tk:t.ticket,maj:t.majLe};
+  const avant=effetsComptes(t), sauve={montant:t.montant,eu:"compte" in t,cpt:t.compte,euT:"ticket" in t,tk:t.ticket,maj:t.majLe,euTot:"ticketTot" in t,tkTot:t.ticketTot,tkLe:t.ticketLe};
   if(!t.compte||!acct(t.compte)) t.compte=resolveAccount(t);
-  const T=t.ticket||t.id, quand=maintenantISO();
-  const neufs=parts.map(p=>{ const o={id:uid(),date:t.date,montant:-p.m,note:t.note||"",categorie:p.cat,sousCategorie:p.sub,compte:t.compte,moyen:t.moyen||"",observation:"",periode:"",ticket:T,majLe:quand};
+  const T=t.ticket||t.id, quand=maintenantISO(), tkRef=t.ticket?ticketRef(T):null, totT=!t.ticket?tot:tkRef?tkRef.ticketTot:ticketSomme(T);   /* 🛟 le total du ticket (inchangé si on recoupe une part) */
+  const neufs=parts.map(p=>{ const o={id:uid(),date:t.date,montant:-p.m,note:t.note||"",categorie:p.cat,sousCategorie:p.sub,compte:t.compte,moyen:t.moyen||"",observation:"",periode:"",ticket:T,ticketTot:totT,ticketLe:quand,majLe:quand};
     if(t.pointe) o.pointe=true; if(t.verifOk) o.verifOk=true;   /* déjà pointée / déjà « C'est bon » : ses parts aussi */
     if(t.depuis) o.depuis=Object.assign({},t.depuis);   /* espèces : la part pèse sur la caisse depuis la même date que le ticket (sinon un calage déjà fait serait ignoré) */
     return o; });   /* déjà pointée avec la banque : ses parts aussi */
-  t.montant=-reste; t.ticket=T; t.majLe=quand;
-  const remettre=()=>{ t.montant=sauve.montant; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; if(sauve.euT) t.ticket=sauve.tk; else delete t.ticket; t.majLe=sauve.maj; };
+  t.montant=-reste; t.ticket=T; t.ticketTot=totT; t.ticketLe=quand; t.majLe=quand;
+  const remettre=()=>{ t.montant=sauve.montant; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; if(sauve.euT) t.ticket=sauve.tk; else delete t.ticket; t.majLe=sauve.maj;
+    if(sauve.euTot){ t.ticketTot=sauve.tkTot; t.ticketLe=sauve.tkLe; } else { delete t.ticketTot; delete t.ticketLe; } };
   if(!effetsEgaux(avant,effetsSomme([t].concat(neufs)))){ remettre(); toast("Ce partage aurait changé un solde : rien n'a été fait"); return; }   /* par sécurité */
   const i=DB.transactions.indexOf(t); DB.transactions.splice(i+1,0,...neufs);
   const ids=neufs.map(o=>o.id), idT=t.id, retour=P.retour||"tx";
   save(); go(retour);
   toast(`Ticket partagé en ${neufs.length+1} ✅`,{libelle:"↩️ Annuler",fn:()=>{ const o=DB.transactions.find(x=>x.id===idT);   /* par identifiant : une synchro a pu remplacer DB */
     const la=DB.transactions.filter(x=>ids.indexOf(x.id)>=0); if(!o||la.length!==ids.length){ toast("Impossible d'annuler : le ticket a changé entre-temps"); return; }
-    o.montant=-r2(Math.abs(o.montant)+la.reduce((a,x)=>a+Math.abs(x.montant),0)); if(!sauve.eu) delete o.compte; if(sauve.euT) o.ticket=sauve.tk; else delete o.ticket; o.majLe=maintenantISO();
+    o.montant=-r2(Math.abs(o.montant)+la.reduce((a,x)=>a+Math.abs(x.montant),0)); if(!sauve.eu) delete o.compte; if(sauve.euT) o.ticket=sauve.tk; else ticketOublier(o); o.majLe=maintenantISO();
     DB.transactions=DB.transactions.filter(x=>ids.indexOf(x.id)<0); save(); render(); toast("Ticket remis en une seule opération ✅"); }}); }
 /* dans la fiche d'une part : rappeler le ticket, et proposer de le réunir */
 function ticketFicheHTML(t){ const k=ticketDe(t); if(!k) return "";
@@ -2392,19 +2408,23 @@ function ticketReunir(id){ const t=DB.transactions.find(x=>x.id===id), k=ticketD
   const L=DB.transactions.filter(x=>x.ticket===t.ticket), autres=L.filter(x=>x!==t), cpt=resolveAccount(t);
   if(L.some(x=>!partagePossible(x)||resolveAccount(x)!==cpt)){ toast("Les parts ne sont plus de simples dépenses sur le même compte : réunis-les à la main"); return; }
   if(L.some(x=>x.date!==t.date)){ toast("Les parts n'ont plus la même date : réunir déplacerait une dépense d'un jour à l'autre. Remets-leur la même date d'abord."); return; }
-  const avant=effetsSomme(L), sauve={montant:t.montant,tk:t.ticket,maj:t.majLe,eu:"compte" in t,cpt:t.compte,pointe:t.pointe,verifOk:t.verifOk}, copies=autres.map(x=>JSON.parse(JSON.stringify(x)));
+  const avant=effetsSomme(L), sauve={montant:t.montant,tk:t.ticket,maj:t.majLe,eu:"compte" in t,cpt:t.compte,pointe:t.pointe,verifOk:t.verifOk,euTot:"ticketTot" in t,tkTot:t.ticketTot,tkLe:t.ticketLe}, copies=autres.map(x=>JSON.parse(JSON.stringify(x)));
   if(!t.compte||!acct(t.compte)) t.compte=cpt;
-  t.montant=-r2(L.reduce((a,x)=>a+Math.abs(x.montant),0)); delete t.ticket; t.majLe=maintenantISO();
+  const tkAv=o=>{ o.ticket=sauve.tk; if(sauve.euTot){ o.ticketTot=sauve.tkTot; o.ticketLe=sauve.tkLe; } };
+  t.montant=-r2(L.reduce((a,x)=>a+Math.abs(x.montant),0)); ticketOublier(t); t.majLe=maintenantISO();
   const flags=()=>{ ["pointe","verifOk"].forEach(k=>{ if(sauve[k]) t[k]=true; else delete t[k]; }); };
   ["pointe","verifOk"].forEach(k=>{ if(L.every(x=>x[k])) t[k]=true; else delete t[k]; });   /* ✓ banque et « C'est bon » : seulement si TOUTES les parts l'avaient */
-  if(!effetsEgaux(avant,effetsComptes(t))){ flags(); t.montant=sauve.montant; t.ticket=sauve.tk; t.majLe=sauve.maj; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; toast("Réunir aurait changé un solde : rien n'a été fait"); return; }
-  const idsA=autres.map(x=>x.id), idT=t.id, retour=UI.retour||"tx";
+  if(!effetsEgaux(avant,effetsComptes(t))){ flags(); t.montant=sauve.montant; tkAv(t); t.majLe=sauve.maj; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; toast("Réunir aurait changé un solde : rien n'a été fait"); return; }
+  const idsA=autres.map(x=>x.id), idT=t.id, retour=UI.retour||"tx", totReuni=Math.abs(t.montant);
   DB.transactions=DB.transactions.filter(x=>idsA.indexOf(x.id)<0); save(); go(retour);
   toast(`Ticket réuni : ${eur(Math.abs(t.montant))} en ${t.categorie||"sans catégorie"} ✅`,{libelle:"↩️ Annuler",fn:()=>{ const o=DB.transactions.find(x=>x.id===idT);
     if(!o||DB.transactions.some(x=>idsA.indexOf(x.id)>=0)){ toast("Impossible d'annuler : le ticket a changé entre-temps"); return; }
-    o.montant=-r2(Math.abs(o.montant)-copies.reduce((a,x)=>a+Math.abs(x.montant),0)); o.ticket=sauve.tk; o.majLe=maintenantISO(); if(!sauve.eu) delete o.compte;   /* par différence : une correction arrivée entre-temps est gardée */
+    const totR=Math.abs(o.montant);
+    o.montant=-r2(totR-copies.reduce((a,x)=>a+Math.abs(x.montant),0)); tkAv(o); o.majLe=maintenantISO(); if(!sauve.eu) delete o.compte;   /* par différence : une correction arrivée entre-temps est gardée */
     ["pointe","verifOk"].forEach(k=>{ if(sauve[k]) o[k]=true; else delete o[k]; });
-    const i=DB.transactions.indexOf(o); DB.transactions.splice(i+1,0,...copies); save(); render(); toast("Parts remises comme avant ✅"); }}); }
+    const i=DB.transactions.indexOf(o); DB.transactions.splice(i+1,0,...copies);
+    const ref=ticketRef(sauve.tk), ecart=r2(totR-totReuni); if(ref&&Math.abs(ecart)>0.005) ticketPoser(sauve.tk,ref.ticketTot+ecart);   /* 🛟 le total réuni a été corrigé entre-temps : le ticket suit */
+    save(); render(); toast("Parts remises comme avant ✅"); }}); }
 function renderTxList(){ const list=txFiltrees(), TK=ticketsInfo(), tk=t=>{ const k=t.ticket&&TK[t.ticket]; return k&&k.n>1?` · 🧾 ticket de ${eur(k.tot)}`:""; };
   const meta=document.getElementById("txMeta");
   if(meta){ const dep=list.filter(estSortie).reduce((a,t)=>a+Math.abs(t.montant),0); const ent=list.filter(estEntree).reduce((a,t)=>a+t.montant,0);
@@ -2460,14 +2480,16 @@ function delTx(id){
   const caisses=Object.keys(effetsEspeces(copie)).map(acct).filter(Boolean)
     .map(a=>({id:a.id, cash:a.cash===undefined?undefined:JSON.parse(JSON.stringify(a.cash)), cale:a.cashCaleAt}));
   const r=ajusterDecomptes(DB.transactions[i],null);   /* on remet le décompte de caisse comme avant, ou on propose de recompter */
+  const tkRef=copie.ticket?ticketRef(copie.ticket):null, tkTot=!copie.ticket?null:tkRef?tkRef.ticketTot:ticketSomme(copie.ticket);   /* 🛟 une part supprimée ici : le total de son ticket baisse d'autant */
   DB.transactions.splice(i,1);
+  const tkDefaire=tkTot!==null?ticketPoser(copie.ticket,tkTot-Math.abs(copie.montant)):null;
   if(dSuppr) DB.dettes=DB.dettes.filter(x=>x.id!==dSuppr.id);
   save();
   const recompte=r.recompter.length>0, msg=(dSuppr?`Supprimé · avec sa dette « ${detteNom(dSuppr)} »`:"Supprimé")
     +(recompte?` · ⚠️ recompte ${r.recompter.map(acctName).join(" et ")}`:"");   /* avant nextRecount(), qui vide la liste */
   if(recompte){ UI.recountQueue=r.recompter.slice(); UI.afterRecount="tx"; nextRecount(); }   /* on part recompter… */
   toast(msg,{libelle:"↩️ Annuler",fn:()=>{
-    DB.transactions.splice(Math.min(i,DB.transactions.length),0,copie);
+    DB.transactions.splice(Math.min(i,DB.transactions.length),0,copie); if(tkDefaire) tkDefaire();
     caisses.forEach(c=>{ const a=acct(c.id); if(!a||a.cashCaleAt!==c.cale) return;   /* un comptage fait entre-temps fait foi */
       if(c.cash===undefined) delete a.cash; else a.cash=c.cash; });
     if(dSuppr&&!detteDe(dSuppr.id)) DB.dettes.push(dSuppr);
@@ -4253,14 +4275,22 @@ function pointerTout(oui){ const a=pointCompte(); if(!a) return; const E=pointEt
    « C'est bon » pose t.verifOk sur l'opération : elle ne revient plus dans les doublons ni dans les montants inhabituels. */
 function verifCle(t){ return t.type==="transfer" ? ["tr",t.date,r2(Math.abs(t.montant)),t.from,t.to].join("|")
   : [t.date,r2(t.montant),resolveAccount(t),cleLib(t.note),t.categorie||""].join("|"); }
-function verifEtat(){ const D={}, par={}, E={doublons:[],gros:[],sansCat:[],compte:[],dates:[],zero:[]}, max=addDays(todayISO(),366);
+function verifEtat(){ const D={}, par={}, E={doublons:[],gros:[],sansCat:[],compte:[],dates:[],zero:[],tickets:[]}, TK={}, max=addDays(todayISO(),366);
   DB.transactions.forEach(t=>{ const tr=t.type==="transfer";
     if(!t.date||!/^\d{4}-\d{2}-\d{2}$/.test(t.date)||isNaN(new Date(t.date))||t.date<"2000-01-01"||t.date>max) E.dates.push(t);
     if(!(Math.abs(t.montant)>0.004)) E.zero.push(t);
     if(tr){ if(!acct(t.from)||!acct(t.to)||t.from===t.to) E.compte.push(t); }
     else if(!isActivation(t)){ if(!t.categorie||!catObj(t.categorie)) E.sansCat.push(t); if(!acct(resolveAccount(t))) E.compte.push(t);
       if(t.montant<0&&cleLib(t.note)){ const k=cleLib(t.note); (par[k]||(par[k]=[])).push(t); } }
+    if(t.ticket){ const g=TK[t.ticket]||(TK[t.ticket]={T:t.ticket,parts:[],tot:0,ref:null}); g.parts.push(t); g.tot=r2(g.tot+Math.abs(t.montant));
+      if(typeof t.ticketTot==="number"&&(!g.ref||(t.ticketLe||"")>(g.ref.ticketLe||""))) g.ref=t; }
     const k=verifCle(t); (D[k]||(D[k]=[])).push(t); });
+  /* 🛟 ticket partagé dont les parts ne font plus le total retenu : une part revenue (ou perdue) après une synchro entre deux appareils.
+     On montre aussi l'opération sans ticket qui fait ce total le même jour sur le même compte : sans doute le ticket déjà réuni. */
+  Object.values(TK).forEach(g=>{ if(!g.ref||Math.abs(g.ref.ticketTot-g.tot)<0.005) return; g.attendu=g.ref.ticketTot; const p=g.parts[0], cpt=resolveAccount(p);
+    g.entier=DB.transactions.filter(x=>!x.ticket&&x.type!=="transfer"&&(x.id===g.T||(x.date===p.date&&resolveAccount(x)===cpt&&Math.abs(Math.abs(x.montant)-g.attendu)<0.005)));
+    E.tickets.push(g); });
+  E.tickets.sort((a,b)=>(b.parts[0].date||"").localeCompare(a.parts[0].date||""));
   /* un groupe est signalé tant qu'un de ses membres n'a pas reçu « C'est normal » : un troisième café saisi par erreur ressort */
   Object.values(D).forEach(g=>{ if(g.length>1&&g.some(t=>!t.verifOk)&&!(g[0].ticket&&g.every(t=>t.ticket===g[0].ticket))) E.doublons.push(g); });   /* deux parts égales d'un même ticket : voulu */
   E.doublons.sort((a,b)=>(b[0].date||"").localeCompare(a[0].date||""));
@@ -4268,7 +4298,7 @@ function verifEtat(){ const D={}, par={}, E={doublons:[],gros:[],sansCat:[],comp
   Object.values(par).forEach(g=>{ if(g.length<4) return; const v=g.map(t=>Math.abs(t.montant)).sort((a,b)=>a-b), med=v[Math.floor((v.length-1)/2)];
     g.forEach(t=>{ const m=Math.abs(t.montant); if(!t.verifOk&&med>0&&m>=10*med&&m>=50) E.gros.push({t,med}); }); });
   const recent=(a,b)=>(b.date||"").localeCompare(a.date||""); E.gros.sort((a,b)=>recent(a.t,b.t)); ["sansCat","compte","dates","zero"].forEach(k=>E[k].sort(recent));
-  E.total=E.doublons.length+E.gros.length+E.sansCat.length+E.compte.length+E.dates.length+E.zero.length; return E; }
+  E.total=E.tickets.length+E.doublons.length+E.gros.length+E.sansCat.length+E.compte.length+E.dates.length+E.zero.length; return E; }
 function verifLigneHTML(t,plus){ const tr=t.type==="transfer", v=tr?Math.abs(t.montant):t.montant;
   return `<div class="tx"><div class="ava">${tr?"⇄":escH(catEmoji(t.categorie))}</div>
     <div class="info"><div class="t1">${escH(pointNom(t))}</div>
@@ -4281,7 +4311,11 @@ function viewVerif(){ const E=verifEtat(), VU=30;
   const bon=(ids,txt)=>`<button class="btn ghost sm" style="width:auto" onclick="verifBon('${ids.join(",")}')">${txt}</button>`;
   return `<div class="pagehead">🔍 Vérifier mes opérations</div>
   <div class="muted" style="font-size:12.5px;margin:-4px 0 12px">Les erreurs de saisie les plus courantes, cherchées dans toutes tes opérations. Rien n'est changé tant que tu ne touches pas un bouton.</div>
-  ${E.total?"":`<div class="card"><div style="font-size:15px;font-weight:800">✅ Rien à signaler</div><div class="muted" style="font-size:12.5px;margin-top:4px">Aucun doublon, aucune opération sans catégorie, aucun montant ou date bizarre dans tes ${DB.transactions.length} opérations. Pour vérifier le solde lui-même, il reste le pointage avec ta banque.</div></div>`}
+  ${E.total?"":`<div class="card"><div style="font-size:15px;font-weight:800">✅ Rien à signaler</div><div class="muted" style="font-size:12.5px;margin-top:4px">Aucun doublon, aucun ticket à revoir, aucune opération sans catégorie, aucun montant ou date bizarre dans tes ${DB.transactions.length} opérations. Pour vérifier le solde lui-même, il reste le pointage avec ta banque.</div></div>`}
+  ${bloc("🧾 Ticket à revoir","Les parts de ce ticket partagé ne font plus son total, sans que tu l'aies changé ici. Ça arrive quand deux appareils ont touché au même ticket avant de se synchroniser : une part a pu revenir, et la dépense être comptée deux fois. Supprime ce qui est en trop (🗑️), ou dis que le total est bon.",E.tickets,
+    g=>`<div style="border:1px solid var(--line);border-radius:14px;padding:4px 10px 10px;margin-bottom:10px"><div class="txlist">${g.parts.map(t=>verifLigneHTML(t,"🧾 part du ticket")).join("")}${g.entier.map(t=>verifLigneHTML(t,"⚠️ Peut-être ce ticket en entier, déjà réuni")).join("")}</div>
+      <div class="muted" style="font-size:12.5px;margin-top:8px">Ce ticket faisait <b>${eur(g.attendu)}</b> ; ${g.parts.length>1?"ses parts font":"il n'en reste qu'une part de"} <b>${eur(g.tot)}</b>.</div>
+      <div style="margin-top:8px"><button class="btn ghost sm" style="width:auto" onclick="verifTicketBon('${g.T}')">✔️ C'est bon : ${g.parts.length>1?"le ticket fait "+eur(g.tot):"c'est une opération à part"}</button></div></div>`)}
   ${bloc("👯 Doublons probables","Même jour, même montant, même libellé, même compte : la même opération saisie deux fois ? Supprime celle en trop (🗑️), ou dis que c'est normal.",E.doublons,
     g=>`<div style="border:1px solid var(--line);border-radius:14px;padding:4px 10px 10px;margin-bottom:10px"><div class="txlist">${g.map(t=>verifLigneHTML(t)).join("")}</div>
       <div style="margin-top:8px">${bon(g.map(t=>t.id),"✔️ C'est normal, ce sont "+(g.length>2?g.length:"deux")+" vraies opérations")}</div></div>`)}
@@ -4293,6 +4327,9 @@ function viewVerif(){ const E=verifEtat(), VU=30;
   ${bloc("📅 Date improbable","Date absente, très ancienne ou à plus d'un an : une faute de frappe sur l'année ?",E.dates,t=>verifLigneHTML(t))}
   ${bloc("0️⃣ Montant nul","Une opération à 0 € ne sert à rien : corrige son montant ou supprime-la.",E.zero,t=>verifLigneHTML(t))}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" style="width:auto" onclick="go('tx')">← Opérations</button><button class="btn ghost sm" style="width:auto" onclick="go('pointage')">🏦 Pointer avec ma banque</button></div>`; }
+function verifTicketBon(T){ if(!ticketParts(T).length) return;
+  const defaire=ticketPoser(T,ticketSomme(T)); save(); render();
+  toast("Noté ✅ Je ne te le signalerai plus",{libelle:"↩️ Annuler",fn:()=>{ defaire(); save(); render(); }}); }
 function verifSansCat(){ go("tx"); TXFILTER={q:"",cat:"__sans__",acct:"",type:"",date:"",montant:"",partout:true}; UI.filtreAuto=true;   /* filtre posé par l'app : go() l'enlève en quittant */
   UI.txSel=new Set(); UI.lotCat=""; UI.lotSub=""; render(); }
 function verifBon(ids){ const S=new Set(String(ids).split(",")), deja=new Set(DB.transactions.filter(t=>S.has(t.id)&&t.verifOk).map(t=>t.id));
@@ -4308,6 +4345,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [62,"05/12","🛟 Tickets partagés surveillés","Si une part d'un ticket revient après une synchronisation entre deux appareils, « Vérifier mes opérations » te le signale.","Opérations → 🔍 Vérifier mes opérations","verif"],
   [61,"05/12","💰 Solde prévu jour par jour","Dans le calendrier, touche un jour : tu vois ce qu'il te restera ce soir-là après les paiements prévus, et le jour où tu passerais sous zéro est entouré en rouge.","À venir → 🗓️ Calendrier","avenir"],
   [60,"05/12","🛠️ Relecture du jour","Le partage d'un ticket, le calendrier et les moyennes ont été relus : une vingtaine de petits défauts sont corrigés.","",""],
   [59,"05/12","🗓️ Calendrier des paiements","Tes paiements à venir sur un calendrier : les jours chargés se voient d'un coup d'œil, et touche un jour pour le détail.","À venir → 🗓️ Calendrier","avenir"],
