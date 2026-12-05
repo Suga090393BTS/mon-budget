@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v58 · 05/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v59 · 05/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1374,7 +1374,7 @@ function renderNav(){
 }
 function go(tab){ if(UI.avantBilan&&tab!=="rapport"&&tab!=="annee"){ UI.year=UI.avantBilan.y; UI.month=UI.avantBilan.m; UI.avantBilan=null; }
   if(UI.filtreAuto){ UI.filtreAuto=false; TXFILTER={q:"",cat:"",acct:"",type:"",date:"",montant:"",partout:false}; }
-  UI.neufs=null; if(tab!=="partage") UI.partage=null;
+  UI.neufs=null; if(tab!=="partage") UI.partage=null; UI.calMois=null; UI.calJour=null;
   UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.txSel=null; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
 function render(){
   const m=document.getElementById("main");
@@ -2526,6 +2526,49 @@ function avListeHTML(){
     h+=fitemHTML(f,today); });
   return h;
 }
+/* ---------- 🗓️ Le calendrier des paiements à venir ----------
+   Le mois d'un coup d'œil : sous chaque jour, ce qui sort (rouge), ce qui rentre (vert), ⇄ pour un virement entre comptes,
+   💶 le jour de la prochaine paye (prochainePaye()). Seulement ce qui reste à payer (ni réglé ni annulé), retards compris.
+   Toucher un jour montre ses échéances juste en dessous, avec leurs boutons habituels. Rien n'est calculé autrement
+   qu'ailleurs : c'est la liste « À payer », rangée par jour. UI.calMois = "AAAA-MM" affiché, UI.calJour = jour ouvert. */
+function calMois(n){ UI.calMois=moisPlus((UI.calMois||todayISO().slice(0,7))+"-01",n).slice(0,7); UI.calJour=null; calRendre(); }
+function calJour(iso){ UI.calJour=UI.calJour===iso?null:iso; calRendre(); const b=document.querySelector('#calCarte [data-jour="'+iso+'"]'); if(b) b.focus(); }
+function calRendre(){ const el=document.getElementById("calCarte"); if(el) el.outerHTML=calendrierHTML(); else render(); }
+function calendrierHTML(){ const today=todayISO(), ym=UI.calMois||today.slice(0,7), y=+ym.slice(0,4), m=+ym.slice(5,7)-1;
+  const reste=DB.future.filter(f=>f.statut!=="payé"&&f.statut!=="annulé"&&(f.date||"").length===10);
+  if(!reste.length) return "";
+  const par={}; reste.forEach(f=>{ if(f.date.slice(0,7)===ym) (par[f.date]||(par[f.date]=[])).push(f); });
+  const sort=L=>r2(L.filter(f=>f.type!=="transfer"&&f.montant<0).reduce((a,f)=>a+Math.abs(f.montant),0)),
+        entre=L=>r2(L.filter(f=>f.type!=="transfer"&&f.montant>0).reduce((a,f)=>a+f.montant,0));
+  const pp=prochainePaye(), jPaye=pp&&pp.src!=="mois"?(pp.prevue||pp.date):"";   /* « mois » = aucune paye connue : rien à marquer */
+  const vieux=ym===today.slice(0,7)?reste.filter(f=>f.date<ym+"-01").length:0;   /* en retard depuis un mois d'avant : hors de cette grille */
+  const nbJ=new Date(y,m+1,0).getDate(), vide=(new Date(y,m,1).getDay()+6)%7;   /* la semaine commence le lundi */
+  const court=v=>v>=1000?(Math.round(v/100)/10+"k").replace(".",","):String(Math.round(v));
+  let cases='<span></span>'.repeat(vide);
+  for(let j=1;j<=nbJ;j++){ const iso=ym+"-"+String(j).padStart(2,"0"), L=par[iso]||[], s=sort(L), e=entre(L), tr=L.some(f=>f.type==="transfer"), paye=iso===jPaye;
+    const auj=iso===today, ouvert=UI.calJour===iso, retard=L.length&&iso<today, vivant=L.length||paye;
+    const dit=frDateJ(iso)+(L.length?" : "+L.length+" échéance"+(L.length>1?"s":"")+(s?", "+eur(s)+" à payer":"")+(e?", "+eur(e)+" à recevoir":""):"")+(paye?" · jour de paye":"");
+    cases+=`<button type="button" data-jour="${iso}" ${vivant?`onclick="calJour('${iso}')"`:"disabled"} aria-label="${escH(dit)}" ${ouvert?'aria-pressed="true"':""}
+      style="min-height:46px;padding:3px 0;border-radius:12px;font:inherit;color:var(--text);cursor:${vivant?"pointer":"default"};border:${auj?"2px solid var(--accent)":"1px solid "+(vivant?"var(--line)":"transparent")};background:${ouvert?"var(--surface-2)":"transparent"};display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px;opacity:${iso<today&&!L.length?".45":"1"}">
+      <span style="font-size:12.5px;font-weight:${auj?800:600}">${j}</span>
+      ${s?`<span style="font-size:10px;font-weight:700;color:${retard?"var(--warn)":"var(--neg)"}">−${court(s)}</span>`:""}
+      ${e?`<span style="font-size:10px;font-weight:700;color:var(--pos)">+${court(e)}</span>`:""}
+      ${paye&&!e?`<span style="font-size:10px">💶</span>`:tr&&!s&&!e?`<span style="font-size:10px">⇄</span>`:""}</button>`; }
+  const duMois=Object.keys(par).reduce((a,k)=>a.concat(par[k]),[]), tot=sort(duMois), rent=entre(duMois);
+  const J=UI.calJour&&UI.calJour.slice(0,7)===ym?UI.calJour:null, LJ=J?(par[J]||[]):[];
+  const detail=!J?"":`<div class="mois-sep" style="margin-top:12px"><span>${frDateJ(J)}${J===jPaye?" · 💶 jour de paye"+(pp.src==="prevue"?"":" (estimé)"):""}</span><span>${LJ.length?(sort(LJ)?"−"+eur(sort(LJ)):"")+(entre(LJ)?" +"+eur(entre(LJ)):""):""}</span></div>
+    ${LJ.length?LJ.map(f=>fitemHTML(f,today)).join(""):`<div class="muted" style="font-size:12.5px;margin:4px 0">Aucun paiement prévu ce jour-là.</div>`}`;
+  return `<div class="card" id="calCarte"><h2>🗓️ Calendrier</h2>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+      <button type="button" class="btn ghost sm" style="width:auto;padding:7px 14px;font-size:14px" aria-label="Mois précédent" onclick="calMois(-1)">‹</button>
+      <div style="text-align:center"><b>${moisMaj(m)} ${y}</b><div class="muted" style="font-size:11.5px">${duMois.length?`${duMois.length} à payer${tot?" · −"+eur(tot):""}${rent?" · +"+eur(rent):""}`:"rien de prévu"}</div></div>
+      <button type="button" class="btn ghost sm" style="width:auto;padding:7px 14px;font-size:14px" aria-label="Mois suivant" onclick="calMois(1)">›</button></div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center">
+      ${["L","M","M","J","V","S","D"].map(x=>`<span class="muted" style="font-size:10.5px;font-weight:700">${x}</span>`).join("")}${cases}</div>
+    ${detail}
+    ${vieux?`<div style="font-size:12px;margin-top:8px;color:var(--warn);font-weight:650">⏰ ${vieux} en retard depuis un mois d'avant : touche ‹ pour ${vieux>1?"les":"le"} voir.</div>`:""}
+    ${J?"":`<div class="muted" style="font-size:11.5px;margin-top:8px">Touche un jour pour voir ce qui tombe. <span class="neg">−</span> à payer · <span class="pos">+</span> à recevoir · ⇄ virement entre tes comptes · 💶 paye.${ym!==today.slice(0,7)?` <a href="#" onclick="UI.calMois=null;UI.calJour=null;calRendre();return false">Revenir à ce mois-ci</a>`:""}</div>`}
+  </div>`; }
 function viewPaiements(){
   const today=todayISO(), r2=x=>Math.round(x*100)/100;
   const fini=(f)=>f.statut==="payé"||f.statut==="annulé";
@@ -2560,7 +2603,7 @@ function viewPaiements(){
   const t=FNEW.type;
   /* Le bouton ➕ est tout en haut : il ouvre le formulaire au même endroit, sans avoir à descendre sous les listes. */
   const haut=UI.avForm?"":`<button class="btn" style="margin-bottom:16px" onclick="avFormOuvrir()">➕ Prévoir un paiement</button>`;
-  return `${haut}${UI.avForm?"\u0000FORM":""}${recap}
+  return `${haut}${UI.avForm?"\u0000FORM":""}${recap}${calendrierHTML()}
   <div class="card"><h2>📌 À payer <span class="tag">${aVenir.length}</span></h2>
     ${aVenir.some(f=>isSerie(f))?`<div class="muted" style="font-size:11.5px;margin-bottom:10px">🔁 Un prélèvement change de montant ? Clique le bouton <b>🔁</b> de n'importe laquelle de ses échéances : tu modifies ou supprimes <b>toutes les suivantes d'un seul coup</b>.</div>`:""}
     ${aVenir.length>5?`<div class="field" style="margin:0 0 10px"><input id="avq" autocomplete="off" placeholder="🔍 Chercher (nom, catégorie, compte, date 13/10, montant…)" value="${escH(AVQ)}" oninput="AVQ=this.value;document.getElementById('avListe').innerHTML=avListeHTML()"></div>`:""}
@@ -4221,6 +4264,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [59,"05/12","🗓️ Calendrier des paiements","Tes paiements à venir sur un calendrier : les jours chargés se voient d'un coup d'œil, et touche un jour pour le détail.","À venir → 🗓️ Calendrier","avenir"],
   [58,"05/12","✂️ Partager un ticket","Un ticket avec des courses et un vêtement ? Partage-le : chaque part va dans sa catégorie, le total ne change pas.","Saisie → ✂️ Ajouter et partager, ou ✏️ sur une opération","saisie"],
   [57,"05/12","📊 Des moyennes plus justes","Le mois en cours n'entre plus dans tes moyennes : elles ne baissent plus en début de mois, et les limites proposées non plus.","Bilan du mois → Mon train de vie","rapport"],
   [56,"05/12","🛠️ Relecture et corrections","La prévision ne se trompe plus le jour de la paye, le code à l'ouverture est plus solide, et une vingtaine de petits défauts sont corrigés.","",""],
