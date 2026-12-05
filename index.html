@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v59 · 05/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v60 · 05/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1080,8 +1080,9 @@ function mois12(){ const n=new Date(), y=anVu(); if(y!==n.getFullYear()) return 
 /* Pour une MOYENNE, le mois en cours ne compte pas : il n'est pas fini, et il tirerait la moyenne vers le bas en début de mois.
    moisMoy() = les 12 derniers mois TERMINÉS (jusqu'au mois dernier) ; tant qu'aucun n'a de dépense (tout premier mois
    d'utilisation), on garde le mois en cours pour ne pas afficher zéro. Pour une autre année : ses 12 mois. */
+function moisFinis12(){ const n=new Date(), L=[]; for(let i=12;i>=1;i--){ const d=new Date(n.getFullYear(),n.getMonth()-i,1); L.push({y:d.getFullYear(),m:d.getMonth()}); } return L; }
 function moisMoy(){ const n=new Date(); if(anVu()!==n.getFullYear()) return mois12();
-  const L=[]; for(let i=12;i>=1;i--){ const d=new Date(n.getFullYear(),n.getMonth()-i,1); L.push({y:d.getFullYear(),m:d.getMonth()}); }
+  const L=moisFinis12();
   return L.some(p=>dansAnnee(p.y,()=>txOfMonth(p.m).some(isDepense)))?L:mois12(); }
 function moyEnCours(){ const n=new Date(); return moisMoy().some(p=>p.y===n.getFullYear()&&p.m===n.getMonth()); }   /* vrai = pas encore de mois terminé */
 /* surMoy(fn) appelle fn(mois) dans la bonne année (txOfMonth, flowOf… regardent alors ce mois-là) */
@@ -1152,7 +1153,7 @@ const Categoriseur = {
     const out=[], seen={};
     const push=(cat,sub,src,score)=>{ if(!cat||!catObj(cat)) return; const k=cat+"/"+(sub||""); if(seen[k]){ seen[k].score=Math.max(seen[k].score,score); return; } seen[k]={cat,sub:sub||"",src,score}; out.push(seen[k]); };
     const exact={}, partiel={};
-    DB.transactions.forEach(t=>{ if(t.type==="transfer"||!t.categorie) return; const tn=(t.note||"").trim().toLowerCase(); if(!tn) return;
+    DB.transactions.forEach(t=>{ if(t.type==="transfer"||!t.categorie||partAjoutee(t)) return; const tn=(t.note||"").trim().toLowerCase(); if(!tn) return;
       const k=t.categorie+"/"+(t.sousCategorie||"");
       if(tn===n) exact[k]=(exact[k]||0)+1; else if(tn.includes(n)||n.includes(tn)) partiel[k]=(partiel[k]||0)+1; });
     Object.keys(exact).forEach(k=>{ const i=k.indexOf("/"); push(k.slice(0,i),k.slice(i+1),exact[k]+"× pour ce libellé",1000+exact[k]); });
@@ -1339,7 +1340,7 @@ const Coach={
   /* faut-il garder l'objectif, faire autrement, ou le baisser ? d'après les mois terminés */
   /* sur les mois passés des 12 derniers mois (le mois en cours n'est pas fini) : en janvier, le coach garde donc l'année d'avant */
   conseil(){ const cible=this.cible(), mc=this.moisCourant(), n0=new Date(), cur=anVu()===n0.getFullYear();
-    const ms=mois12().filter(p=>cur?!(p.y===n0.getFullYear()&&p.m===n0.getMonth()):p.m<mc).filter(p=>dansAnnee(p.y,()=>moisRenseignes().indexOf(p.m)>=0));
+    const ms=(cur?moisFinis12():mois12().filter(p=>p.m<mc)).filter(p=>dansAnnee(p.y,()=>moisRenseignes().indexOf(p.m)>=0));
     if(!(cible>0)||!ms.length) return null;
     let capa=0, plaisir=0, evit=0, ok=0; const par={};
     ms.forEach(p=>dansAnnee(p.y,()=>{ const mo=p.m, fl=flowOf(mo), N=this.niveaux(mo);
@@ -1969,7 +1970,7 @@ function libPool(){
   const map=new Map();
   (DB.libelles||[]).forEach(l=>{ const txt=(l.txt||"").trim(); if(txt) map.set(txt.toLowerCase(),{txt,cat:l.cat||"",sub:l.sub||"",n:0,star:true}); });
   DB.transactions.slice().sort((a,b)=>(a.date||"").localeCompare(b.date||"")).forEach(t=>{
-    if(t.type==="transfer") return; const txt=(t.note||"").trim(); if(!txt) return; const k=txt.toLowerCase();
+    if(t.type==="transfer"||partAjoutee(t)) return; const txt=(t.note||"").trim(); if(!txt) return; const k=txt.toLowerCase();   /* une part de ticket garde le libellé du magasin, pas sa catégorie habituelle */
     const e=map.get(k);
     if(e){ e.n++; if(!e.star&&t.categorie){ e.cat=t.categorie; e.sub=t.sousCategorie||""; } }
     else map.set(k,{txt,cat:t.categorie||"",sub:t.sousCategorie||"",n:1,star:false});
@@ -2167,17 +2168,20 @@ function commit(obj,eid,dest,detail){
   const old=eid?DB.transactions.find(t=>t.id===eid):null;   /* version d'avant, pour corriger les décomptes d'espèces */
   if(old&&old.verifOk&&old.date===obj.date&&memesEffets(old,obj)) obj.verifOk=true;   /* 🔍 « C'est bon » : gardé tant que ni la date, ni le montant, ni le compte ne changent */
   if(old&&old.pointe&&memesEffets(old,obj)) obj.pointe=true;   /* 🏦 pointée avec la banque : le ✓ reste tant que ni le montant ni le compte ne changent */
-  if(old&&old.ticket) obj.ticket=old.ticket;   /* 🧾 une part d'un ticket partagé le reste quand on la corrige */
+  /* 🧾 une part d'un ticket partagé le reste quand on la corrige — tant qu'elle reste une simple dépense sur le même compte
+     (devenue entrée, transfert, ou passée sur un autre compte : elle quitte le ticket, sinon son total et « Réunir » seraient faux) */
+  if(old&&old.ticket&&partagePossible(obj)&&resolveAccount(obj)===resolveAccount(old)) obj.ticket=old.ticket;
+  let refus="";
   if(UI.partageApres){ UI.partageApres=false;   /* ✂️ « … et partager » : la page de partage s'ouvre ensuite */
-    if(partagePossible(obj)){ UI.partage=partageNeuf(obj.id,dest); dest="partage"; } else UI.partageRefus=true; }
+    if(partagePossible(obj)){ UI.partage=partageNeuf(obj.id,dest); dest="partage"; } else refus=" · ✂️ elle ne se partage pas (argent prêté ou rendu, épargne, dette, ou espèces détaillées)"; }
   obj.majLe=maintenantISO();
-  const fait=(eid?"Modifié ✅":"Opération ajoutée ✅")+(detail?" · "+detail:"");   /* detail : ce que ça a fait sur une dette */
+  const fait=(eid?"Modifié ✅":"Opération ajoutée ✅")+(detail?" · "+detail:"")+refus;   /* detail : ce que ça a fait sur une dette */
   if(eid){ const i=DB.transactions.findIndex(t=>t.id===eid); if(i>=0)DB.transactions[i]=obj; else DB.transactions.push(obj); }
   else DB.transactions.push(obj);
   toast(fait);
   detteSuitEmprunt(old,obj);   /* l'opération d'emprunt d'une dette corrigée : la dette suit (montant, date, personne) */
   /* apprentissage : ce libellé → cette catégorie (reproposé la prochaine fois) */
-  if(obj.type!=="transfer"&&obj.note&&obj.categorie){ if(!DB.trained)DB.trained={}; DB.trained[obj.note.trim().toLowerCase()]=[obj.categorie,obj.sousCategorie||""]; }
+  if(obj.type!=="transfer"&&obj.note&&obj.categorie&&!partAjoutee(obj)){ if(!DB.trained)DB.trained={}; DB.trained[obj.note.trim().toLowerCase()]=[obj.categorie,obj.sousCategorie||""]; }
   /* Détail en billets/pièces : décomptes mis à jour tout seuls, ou recomptage à faire */
   const r=ajusterDecomptes(old,obj);
   if(r.auto.length) toast((eid?"Modifié":"Ajouté")+" ✅ · décompte de "+r.auto.map(acctName).join(" et ")+" mis à jour 💵");
@@ -2312,21 +2316,22 @@ function lotAppliquer(){ const cat=UI.lotCat, sub=UI.lotSub||""; if(!UI.txSel||!
 function partagePossible(t){ return !!t&&lotPossible(t)&&t.montant<-0.005&&!t.esp; }
 function partageCats(){ return lotCats().filter(c=>genreDe(c)==="depense"); }
 function partageNeuf(id,retour){ return {id,retour:retour||"tx",parts:[{m:"",cat:"",sub:""}]}; }
-function partageLire(txt){ const v=parseFloat(String(txt||"").replace(/\s/g,"").replace(",",".")); return v>0?r2(v):0; }
+function partageLire(txt){ let x=String(txt||"").replace(/[\s\u00a0\u202f€]/g,""); if(x.includes(",")) x=x.replace(/\./g,"").replace(",",".");   /* « 1.234,56 » comme au pointage */
+  if(!/^\d+(\.\d{1,2})?$/.test(x)) return 0; const v=parseFloat(x); return v>0?r2(v):0; }
 function ticketsInfo(){ const T={}; DB.transactions.forEach(t=>{ if(!t.ticket) return; const k=T[t.ticket]||(T[t.ticket]={tot:0,n:0,ids:[]}); k.tot=r2(k.tot+Math.abs(t.montant)); k.n++; k.ids.push(t.id); }); return T; }
 function ticketDe(t){ const k=t&&t.ticket&&ticketsInfo()[t.ticket]; return k&&k.n>1?k:null; }   /* le ticket d'une part, s'il a encore plusieurs parts */
 function effetsSomme(L){ const e={}; L.forEach(x=>{ const f=effetsComptes(x); Object.keys(f).forEach(k=>{ e[k]=(e[k]||0)+f[k]; }); }); return e; }
 function effetsEgaux(x,y){ return [...new Set([...Object.keys(x),...Object.keys(y)])].every(k=>Math.abs((x[k]||0)-(y[k]||0))<0.005); }
-async function saveEtPartager(){ UI.partageApres=true; UI.partageRefus=false;
-  try{ await saveTx(); } finally{ UI.partageApres=false; }
-  if(UI.partageRefus){ UI.partageRefus=false; toast("Enregistrée ✅ · mais elle ne se partage pas (argent prêté ou rendu, épargne, dette, ou espèces détaillées)"); } }
+async function saveEtPartager(){ UI.partageApres=true; try{ await saveTx(); } finally{ UI.partageApres=false; } }   /* un refus est dit dans le message de commit() */
+function partAjoutee(t){ return !!(t&&t.ticket&&t.id!==t.ticket); }   /* une part créée par un partage (l'opération d'origine, elle, a id === ticket) */
 function partageReste(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id===P.id); if(!t) return 0;
   return r2(Math.abs(t.montant)-P.parts.reduce((a,p)=>a+partageLire(p.m),0)); }
 function partageMaj(){ const el=document.getElementById("partReste"); if(!el) return; const r=partageReste();
   el.textContent=eur(r); el.style.color=r>0.005?"var(--text)":"var(--neg)"; }
 function partagePlus(){ UI.partage.parts.push({m:"",cat:"",sub:""}); render();
   const L=document.querySelectorAll("#main input[data-part]"); if(L.length) L[L.length-1].focus(); }
-function partageMoins(i){ UI.partage.parts.splice(i,1); if(!UI.partage.parts.length) UI.partage.parts.push({m:"",cat:"",sub:""}); render(); }
+function partageMoins(i){ UI.partage.parts.splice(i,1); if(!UI.partage.parts.length) UI.partage.parts.push({m:"",cat:"",sub:""}); render(); partageFocus('[data-part="'+Math.min(i,UI.partage.parts.length-1)+'"]'); }
+function partageFocus(sel){ const e=document.querySelector("#main "+sel); if(e) e.focus(); }   /* au clavier : render() remplace la page, on reprend où on était */
 function viewPartage(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id===P.id);
   if(!t||!partagePossible(t)) return `<div class="pagehead">✂️ Partager un ticket</div><div class="card"><div class="empty">Rien à partager ici.</div>
     <button class="btn ghost" onclick="go('tx')">← Retour aux opérations</button></div>`;
@@ -2338,11 +2343,11 @@ function viewPartage(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id===
     <div class="muted" style="font-size:12.5px;margin:2px 0 12px">${frDateJ(t.date)} · ${acctHTML(resolveAccount(t))} · total <b>${eur(tot)}</b></div>
     ${P.parts.map((p,i)=>`<div style="border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:13px">Part ${i+1}</b>
-        <div class="field" style="margin:0;flex:1;min-width:0"><input data-part="${i}" inputmode="decimal" placeholder="Montant €" value="${escH(p.m)}" oninput="UI.partage.parts[${i}].m=this.value;partageMaj()" aria-label="Montant de la part ${i+1}"></div>
+        <div class="field" style="margin:0;flex:1;min-width:0"><input data-part="${i}" inputmode="decimal" placeholder="Montant €" value="${escH(p.m)}" onkeydown="if(event.key==='Enter')partageValider()" oninput="UI.partage.parts[${i}].m=this.value;partageMaj()" aria-label="Montant de la part ${i+1}"></div>
         <button class="del" title="Retirer cette part" aria-label="Retirer la part ${i+1}" onclick="partageMoins(${i})">✕</button></div>
       <div class="row2">
-        <div class="field" style="margin:0"><select aria-label="Catégorie de la part ${i+1}" onchange="UI.partage.parts[${i}].cat=this.value;UI.partage.parts[${i}].sub='';render()">${opt(p.cat)}</select></div>
-        <div class="field" style="margin:0"><select aria-label="Sous-catégorie de la part ${i+1}" onchange="UI.partage.parts[${i}].sub=this.value" ${p.cat?"":"disabled"}>${subOptions(p.cat,p.sub,false)}</select></div></div></div>`).join("")}
+        <div class="field" style="margin:0"><select aria-label="Catégorie de la part ${i+1}" onchange="UI.partage.parts[${i}].cat=this.value;UI.partage.parts[${i}].sub='';render();partageFocus('[data-sub=&quot;${i}&quot;]')">${opt(p.cat)}</select></div>
+        <div class="field" style="margin:0"><select data-sub="${i}" aria-label="Sous-catégorie de la part ${i+1}" onchange="UI.partage.parts[${i}].sub=this.value" ${p.cat?"":"disabled"}>${subOptions(p.cat,p.sub,false)}</select></div></div></div>`).join("")}
     <button class="btn ghost" onclick="partagePlus()">➕ Une autre part</button>
     <div style="margin:12px 0;padding:10px 12px;border-radius:14px;background:var(--surface-2);font-size:13.5px;display:flex;justify-content:space-between;gap:10px">
       <span>Le reste, dans <b>${escH(catEmoji(t.categorie))} ${escH(t.categorie||"sans catégorie")}${t.sousCategorie?" / "+escH(t.sousCategorie):""}</b></span>
@@ -2354,7 +2359,7 @@ function viewPartage(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id===
 function partageValider(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id===P.id); if(!t||!partagePossible(t)){ go("tx"); return; }
   const parts=P.parts.filter(p=>String(p.m||"").trim()||p.cat).map(p=>({m:partageLire(p.m),cat:p.cat,sub:p.sub||""}));
   if(!parts.length){ toast("Indique au moins une part : son montant et sa catégorie"); return; }
-  if(parts.some(p=>!(p.m>0))){ toast("Il manque le montant d'une part"); return; }
+  if(parts.some(p=>!(p.m>0))){ toast("Il manque le montant d'une part, ou il n'est pas lisible (ex : 12,50)"); return; }
   if(parts.some(p=>!p.cat)){ toast("Il manque la catégorie d'une part"); return; }
   const tot=r2(Math.abs(t.montant)), reste=r2(tot-parts.reduce((a,p)=>a+p.m,0));
   if(reste<-0.005){ toast("Les parts dépassent le total du ticket ("+eur(tot)+")"); return; }
@@ -2364,7 +2369,9 @@ function partageValider(){ const P=UI.partage, t=P&&DB.transactions.find(x=>x.id
   if(!t.compte||!acct(t.compte)) t.compte=resolveAccount(t);
   const T=t.ticket||t.id, quand=maintenantISO();
   const neufs=parts.map(p=>{ const o={id:uid(),date:t.date,montant:-p.m,note:t.note||"",categorie:p.cat,sousCategorie:p.sub,compte:t.compte,moyen:t.moyen||"",observation:"",periode:"",ticket:T,majLe:quand};
-    if(t.pointe) o.pointe=true; return o; });   /* déjà pointée avec la banque : ses parts aussi */
+    if(t.pointe) o.pointe=true; if(t.verifOk) o.verifOk=true;   /* déjà pointée / déjà « C'est bon » : ses parts aussi */
+    if(t.depuis) o.depuis=Object.assign({},t.depuis);   /* espèces : la part pèse sur la caisse depuis la même date que le ticket (sinon un calage déjà fait serait ignoré) */
+    return o; });   /* déjà pointée avec la banque : ses parts aussi */
   t.montant=-reste; t.ticket=T; t.majLe=quand;
   const remettre=()=>{ t.montant=sauve.montant; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; if(sauve.euT) t.ticket=sauve.tk; else delete t.ticket; t.majLe=sauve.maj; };
   if(!effetsEgaux(avant,effetsSomme([t].concat(neufs)))){ remettre(); toast("Ce partage aurait changé un solde : rien n'a été fait"); return; }   /* par sécurité */
@@ -2384,15 +2391,19 @@ function ticketFicheHTML(t){ const k=ticketDe(t); if(!k) return "";
 function ticketReunir(id){ const t=DB.transactions.find(x=>x.id===id), k=ticketDe(t); if(!k) return;
   const L=DB.transactions.filter(x=>x.ticket===t.ticket), autres=L.filter(x=>x!==t), cpt=resolveAccount(t);
   if(L.some(x=>!partagePossible(x)||resolveAccount(x)!==cpt)){ toast("Les parts ne sont plus de simples dépenses sur le même compte : réunis-les à la main"); return; }
-  const avant=effetsSomme(L), sauve={montant:t.montant,tk:t.ticket,maj:t.majLe,eu:"compte" in t,cpt:t.compte}, copies=autres.map(x=>JSON.parse(JSON.stringify(x)));
+  if(L.some(x=>x.date!==t.date)){ toast("Les parts n'ont plus la même date : réunir déplacerait une dépense d'un jour à l'autre. Remets-leur la même date d'abord."); return; }
+  const avant=effetsSomme(L), sauve={montant:t.montant,tk:t.ticket,maj:t.majLe,eu:"compte" in t,cpt:t.compte,pointe:t.pointe,verifOk:t.verifOk}, copies=autres.map(x=>JSON.parse(JSON.stringify(x)));
   if(!t.compte||!acct(t.compte)) t.compte=cpt;
   t.montant=-r2(L.reduce((a,x)=>a+Math.abs(x.montant),0)); delete t.ticket; t.majLe=maintenantISO();
-  if(!effetsEgaux(avant,effetsComptes(t))){ t.montant=sauve.montant; t.ticket=sauve.tk; t.majLe=sauve.maj; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; toast("Réunir aurait changé un solde : rien n'a été fait"); return; }
+  const flags=()=>{ ["pointe","verifOk"].forEach(k=>{ if(sauve[k]) t[k]=true; else delete t[k]; }); };
+  ["pointe","verifOk"].forEach(k=>{ if(L.every(x=>x[k])) t[k]=true; else delete t[k]; });   /* ✓ banque et « C'est bon » : seulement si TOUTES les parts l'avaient */
+  if(!effetsEgaux(avant,effetsComptes(t))){ flags(); t.montant=sauve.montant; t.ticket=sauve.tk; t.majLe=sauve.maj; if(sauve.eu) t.compte=sauve.cpt; else delete t.compte; toast("Réunir aurait changé un solde : rien n'a été fait"); return; }
   const idsA=autres.map(x=>x.id), idT=t.id, retour=UI.retour||"tx";
   DB.transactions=DB.transactions.filter(x=>idsA.indexOf(x.id)<0); save(); go(retour);
   toast(`Ticket réuni : ${eur(Math.abs(t.montant))} en ${t.categorie||"sans catégorie"} ✅`,{libelle:"↩️ Annuler",fn:()=>{ const o=DB.transactions.find(x=>x.id===idT);
     if(!o||DB.transactions.some(x=>idsA.indexOf(x.id)>=0)){ toast("Impossible d'annuler : le ticket a changé entre-temps"); return; }
-    o.montant=sauve.montant; o.ticket=sauve.tk; o.majLe=maintenantISO(); if(!sauve.eu) delete o.compte;
+    o.montant=-r2(Math.abs(o.montant)-copies.reduce((a,x)=>a+Math.abs(x.montant),0)); o.ticket=sauve.tk; o.majLe=maintenantISO(); if(!sauve.eu) delete o.compte;   /* par différence : une correction arrivée entre-temps est gardée */
+    ["pointe","verifOk"].forEach(k=>{ if(sauve[k]) o[k]=true; else delete o[k]; });
     const i=DB.transactions.indexOf(o); DB.transactions.splice(i+1,0,...copies); save(); render(); toast("Parts remises comme avant ✅"); }}); }
 function renderTxList(){ const list=txFiltrees(), TK=ticketsInfo(), tk=t=>{ const k=t.ticket&&TK[t.ticket]; return k&&k.n>1?` · 🧾 ticket de ${eur(k.tot)}`:""; };
   const meta=document.getElementById("txMeta");
@@ -2472,7 +2483,7 @@ function addInterval(iso,i,freq){ const p=(iso||todayISO()).split("-").map(Numbe
   else if(freq==="annuel") d.setFullYear(d.getFullYear()+i);
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 /* une échéance dans la liste (à venir ou dans l'historique) */
-function fitemHTML(f,today){
+function fitemHTML(f,today,cal){   /* cal = dessiné dans le détail d'un jour du calendrier */
   const isTr=f.type==="transfer"; const dep=f.montant<0; const late=f.statut==="prévu"&&f.date<today;
   const fl=(FREQ_LBL[f.freq]||"")+(f.sansFin?" ∞":"");
   const amtCls=isTr?"":(dep?"neg":"pos"), amtPre=isTr?"⇄ ":(dep?"":"+");
@@ -2486,9 +2497,9 @@ function fitemHTML(f,today){
         <button class="del" title="Modifier le montant de cette échéance" onclick="futureEdit('${f.id}')">✏️</button>
         <button class="del" title="Annuler" onclick="futureCancel('${f.id}')">🚫</button>`
       :`<button class="del" title="Le remettre dans « À venir »" onclick="futureRevenir('${f.id}')">↩️</button>`}
-      ${isSerie(f)?`<button class="del" title="Modifier ou supprimer TOUTES les échéances de « ${escH(f.nom)} » d'un coup" style="background:var(--accent-soft);border-color:var(--accent)" onclick="serieToggle('${f.id}')">🔁</button>`:""}
+      ${isSerie(f)?`<button class="del" title="Modifier ou supprimer TOUTES les échéances de « ${escH(f.nom)} » d'un coup" style="background:var(--accent-soft);border-color:var(--accent)" onclick="serieToggle('${f.id}',${cal?1:0})">🔁</button>`:""}
       <button class="del" title="Supprimer cette échéance" onclick="futureDelete('${f.id}')">🗑️</button></div></div>
-    ${UI.serieOpen===f.id?seriePanelHTML(f):""}`;
+    ${UI.serieOpen===f.id&&!!cal===!!UI.serieCal?seriePanelHTML(f):""}`;
 }
 /* « À venir » a deux sous-onglets : 📌 Paiements (les échéances) et 🤝 Dettes (autocrédits, argent à rendre, argent donné) */
 function setAvTab(t){ UI.avTab=t; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.serieOpen=null; render(); window.scrollTo(0,0); }
@@ -2531,7 +2542,8 @@ function avListeHTML(){
    💶 le jour de la prochaine paye (prochainePaye()). Seulement ce qui reste à payer (ni réglé ni annulé), retards compris.
    Toucher un jour montre ses échéances juste en dessous, avec leurs boutons habituels. Rien n'est calculé autrement
    qu'ailleurs : c'est la liste « À payer », rangée par jour. UI.calMois = "AAAA-MM" affiché, UI.calJour = jour ouvert. */
-function calMois(n){ UI.calMois=moisPlus((UI.calMois||todayISO().slice(0,7))+"-01",n).slice(0,7); UI.calJour=null; calRendre(); }
+function calMois(n){ UI.calMois=n?moisPlus((UI.calMois||todayISO().slice(0,7))+"-01",n).slice(0,7):null; UI.calJour=null; calRendre();
+  const b=document.querySelector('#calCarte [data-cal="'+(n<0?"prec":"suiv")+'"]'); if(b) b.focus(); }   /* au clavier : le focus reste sur la flèche (n=0 : retour à ce mois-ci) */
 function calJour(iso){ UI.calJour=UI.calJour===iso?null:iso; calRendre(); const b=document.querySelector('#calCarte [data-jour="'+iso+'"]'); if(b) b.focus(); }
 function calRendre(){ const el=document.getElementById("calCarte"); if(el) el.outerHTML=calendrierHTML(); else render(); }
 function calendrierHTML(){ const today=todayISO(), ym=UI.calMois||today.slice(0,7), y=+ym.slice(0,4), m=+ym.slice(5,7)-1;
@@ -2541,9 +2553,11 @@ function calendrierHTML(){ const today=todayISO(), ym=UI.calMois||today.slice(0,
   const sort=L=>r2(L.filter(f=>f.type!=="transfer"&&f.montant<0).reduce((a,f)=>a+Math.abs(f.montant),0)),
         entre=L=>r2(L.filter(f=>f.type!=="transfer"&&f.montant>0).reduce((a,f)=>a+f.montant,0));
   const pp=prochainePaye(), jPaye=pp&&pp.src!=="mois"?(pp.prevue||pp.date):"";   /* « mois » = aucune paye connue : rien à marquer */
+  /* le jour ouvert n'a plus rien (échéance annulée ou supprimée depuis son détail) : on le referme */
+  if(UI.calJour&&UI.calJour.slice(0,7)===ym&&!(par[UI.calJour]||[]).length&&UI.calJour!==jPaye) UI.calJour=null;
   const vieux=ym===today.slice(0,7)?reste.filter(f=>f.date<ym+"-01").length:0;   /* en retard depuis un mois d'avant : hors de cette grille */
   const nbJ=new Date(y,m+1,0).getDate(), vide=(new Date(y,m,1).getDay()+6)%7;   /* la semaine commence le lundi */
-  const court=v=>v>=1000?(Math.round(v/100)/10+"k").replace(".",","):String(Math.round(v));
+  const court=v=>v>=10000?Math.round(v/1000)+"k":v>=1000?(Math.round(v/100)/10+"k").replace(".",","):v<0.5?"<1":String(Math.round(v));
   let cases='<span></span>'.repeat(vide);
   for(let j=1;j<=nbJ;j++){ const iso=ym+"-"+String(j).padStart(2,"0"), L=par[iso]||[], s=sort(L), e=entre(L), tr=L.some(f=>f.type==="transfer"), paye=iso===jPaye;
     const auj=iso===today, ouvert=UI.calJour===iso, retard=L.length&&iso<today, vivant=L.length||paye;
@@ -2556,18 +2570,19 @@ function calendrierHTML(){ const today=todayISO(), ym=UI.calMois||today.slice(0,
       ${paye&&!e?`<span style="font-size:10px">💶</span>`:tr&&!s&&!e?`<span style="font-size:10px">⇄</span>`:""}</button>`; }
   const duMois=Object.keys(par).reduce((a,k)=>a.concat(par[k]),[]), tot=sort(duMois), rent=entre(duMois);
   const J=UI.calJour&&UI.calJour.slice(0,7)===ym?UI.calJour:null, LJ=J?(par[J]||[]):[];
-  const detail=!J?"":`<div class="mois-sep" style="margin-top:12px"><span>${frDateJ(J)}${J===jPaye?" · 💶 jour de paye"+(pp.src==="prevue"?"":" (estimé)"):""}</span><span>${LJ.length?(sort(LJ)?"−"+eur(sort(LJ)):"")+(entre(LJ)?" +"+eur(entre(LJ)):""):""}</span></div>
-    ${LJ.length?LJ.map(f=>fitemHTML(f,today)).join(""):`<div class="muted" style="font-size:12.5px;margin:4px 0">Aucun paiement prévu ce jour-là.</div>`}`;
+  const detail=!J?"":`<div role="region" aria-live="polite" aria-label="Le ${escH(frDateJ(J))}"><div class="mois-sep" style="margin-top:12px"><span>${frDateJ(J)}${J===jPaye?" · 💶 jour de paye"+(pp.src==="prevue"?"":" (estimé)"):""}</span><span>${LJ.length?(sort(LJ)?"−"+eur(sort(LJ)):"")+(entre(LJ)?" +"+eur(entre(LJ)):""):""}</span></div>
+    ${LJ.length?LJ.map(f=>fitemHTML(f,today,true)).join(""):`<div class="muted" style="font-size:12.5px;margin:4px 0">Aucun paiement prévu ce jour-là.</div>`}</div>`;
   return `<div class="card" id="calCarte"><h2>🗓️ Calendrier</h2>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-      <button type="button" class="btn ghost sm" style="width:auto;padding:7px 14px;font-size:14px" aria-label="Mois précédent" onclick="calMois(-1)">‹</button>
-      <div style="text-align:center"><b>${moisMaj(m)} ${y}</b><div class="muted" style="font-size:11.5px">${duMois.length?`${duMois.length} à payer${tot?" · −"+eur(tot):""}${rent?" · +"+eur(rent):""}`:"rien de prévu"}</div></div>
-      <button type="button" class="btn ghost sm" style="width:auto;padding:7px 14px;font-size:14px" aria-label="Mois suivant" onclick="calMois(1)">›</button></div>
-    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center">
+      <button type="button" class="btn ghost sm" style="width:auto;padding:7px 14px;font-size:14px" data-cal="prec" aria-label="Mois précédent" onclick="calMois(-1)">‹</button>
+      <div style="text-align:center"><b>${moisMaj(m)} ${y}</b><div class="muted" style="font-size:11.5px">${duMois.length?`${duMois.length} prévu${duMois.length>1?"s":""}${tot?" · −"+eur(tot):""}${rent?" · +"+eur(rent):""}`:"rien de prévu"}</div></div>
+      <button type="button" class="btn ghost sm" style="width:auto;padding:7px 14px;font-size:14px" data-cal="suiv" aria-label="Mois suivant" onclick="calMois(1)">›</button></div>
+    <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center">
       ${["L","M","M","J","V","S","D"].map(x=>`<span class="muted" style="font-size:10.5px;font-weight:700">${x}</span>`).join("")}${cases}</div>
     ${detail}
     ${vieux?`<div style="font-size:12px;margin-top:8px;color:var(--warn);font-weight:650">⏰ ${vieux} en retard depuis un mois d'avant : touche ‹ pour ${vieux>1?"les":"le"} voir.</div>`:""}
-    ${J?"":`<div class="muted" style="font-size:11.5px;margin-top:8px">Touche un jour pour voir ce qui tombe. <span class="neg">−</span> à payer · <span class="pos">+</span> à recevoir · ⇄ virement entre tes comptes · 💶 paye.${ym!==today.slice(0,7)?` <a href="#" onclick="UI.calMois=null;UI.calJour=null;calRendre();return false">Revenir à ce mois-ci</a>`:""}</div>`}
+    ${J?"":`<div class="muted" style="font-size:11.5px;margin-top:8px">Touche un jour pour voir ce qui tombe. <span class="neg">−</span> à payer · <span class="pos">+</span> à recevoir · ⇄ virement entre tes comptes · 💶 prochaine paye.</div>`}
+    ${ym!==today.slice(0,7)?`<div style="margin-top:8px"><button type="button" class="btn ghost sm" style="width:auto;padding:7px 12px;font-size:12.5px" onclick="calMois(0)">↩︎ Revenir à ce mois-ci</button></div>`:""}
   </div>`; }
 function viewPaiements(){
   const today=todayISO(), r2=x=>Math.round(x*100)/100;
@@ -2708,7 +2723,7 @@ function serieOf(f){
 /* « celle-ci et toutes celles d'après » : les échéances encore prévues, à partir de cette date */
 function serieSuivantes(f){ return serieOf(f).filter(x=>x.statut==="prévu"&&(x.date||"")>=(f.date||"")); }
 function isSerie(f){ return serieOf(f).length>1; }
-function serieToggle(id){ UI.serieOpen=(UI.serieOpen===id?null:id); render(); }
+function serieToggle(id,cal){ UI.serieOpen=(UI.serieOpen===id&&!!cal===!!UI.serieCal?null:id); UI.serieCal=!!cal; render(); }   /* le panneau s'ouvre là où on a touché 🔁 : la liste, ou le calendrier */
 async function serieMontant(id){
   const f=DB.future.find(x=>x.id===id); if(!f)return;
   const cible=serieSuivantes(f); if(!cible.length){ toast("Aucune échéance à venir"); return; }
@@ -2755,7 +2770,7 @@ function seriePanelHTML(f){
     ${b("📅 Décaler le jour de prélèvement","serieDate")}
     ${b("🗑️ Supprimer les "+n+" échéances à venir"+(f.sansFin?" (arrête le ♾️)":""),"serieStop","color:var(--neg)")}
     ${b("🧹 Tout supprimer, y compris l'historique","serieTout","color:var(--neg)")}
-    <button class="btn ghost sm" style="width:100%;margin-top:9px" onclick="serieToggle('${f.id}')">Fermer</button>
+    <button class="btn ghost sm" style="width:100%;margin-top:9px" onclick="UI.serieOpen=null;render()">Fermer</button>
   </div>`;
 }
 
@@ -3277,7 +3292,8 @@ function saveCaisse(){
   DB.cashCounts=DB.cashCounts||[]; DB.cashCounts.push({id:uid(),date:todayISO(),acct:a.id,total,ecart});
   UI.recountActive=false;
   save(); toast("« "+acctTxt(a)+" » : "+eur(total)+(Math.abs(ecart)>=0.005?" (écart "+(ecart>0?"+":"")+eur(ecart)+")":""));
-  if(UI.recountQueue&&UI.recountQueue.length) nextRecount(); else go("dash");
+  if((UI.recountQueue&&UI.recountQueue.length)||UI.afterRecount==="partage") nextRecount();   /* ✂️ « Ajouter et partager » en espèces : le partage s'ouvre après le recomptage */
+  else { UI.afterRecount=null; go("dash"); }
 }
 
 /* ===================== SAISIE EN BILLETS & PIÈCES (toute opération sur un compte espèces) ===================== */
@@ -4264,6 +4280,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [60,"05/12","🛠️ Relecture du jour","Le partage d'un ticket, le calendrier et les moyennes ont été relus : une vingtaine de petits défauts sont corrigés.","",""],
   [59,"05/12","🗓️ Calendrier des paiements","Tes paiements à venir sur un calendrier : les jours chargés se voient d'un coup d'œil, et touche un jour pour le détail.","À venir → 🗓️ Calendrier","avenir"],
   [58,"05/12","✂️ Partager un ticket","Un ticket avec des courses et un vêtement ? Partage-le : chaque part va dans sa catégorie, le total ne change pas.","Saisie → ✂️ Ajouter et partager, ou ✏️ sur une opération","saisie"],
   [57,"05/12","📊 Des moyennes plus justes","Le mois en cours n'entre plus dans tes moyennes : elles ne baissent plus en début de mois, et les limites proposées non plus.","Bilan du mois → Mon train de vie","rapport"],
@@ -4334,7 +4351,7 @@ function viewRapport(){
 
   return `${bilanEnteteHTML("Bilan "+(/^[ao]/.test(MONTHS[m])?"d'":"de ")+MONTHS[m]+" "+anVu())}<div class="pagehead">📋 Mon rapport mensuel</div>
   ${monthSelector()}${bilanImprimerHTML()}
-  ${thin?`<div class="card" style="border:1px solid var(--warn)"><div class="insight" style="margin:0;background:transparent"><div class="em">💡</div><div class="it" style="font-size:12.5px">Tu n'as que <b>${avg.n||0} mois</b> de données : les moyennes s'affineront au fil de tes saisies.</div></div></div>`:""}
+  ${thin?`<div class="card" style="border:1px solid var(--warn)"><div class="insight" style="margin:0;background:transparent"><div class="em">💡</div><div class="it" style="font-size:12.5px">Tu n'as que <b>${avg.n||0} mois${moyEnCours()||anVu()!==new Date().getFullYear()?"":" terminé"}</b> de données${moyEnCours()||anVu()!==new Date().getFullYear()?"":" (ce mois-ci n'est pas compté)"} : les moyennes s'affineront au fil de tes saisies.</div></div></div>`:""}
 
   <div class="card"><h2>${moisMaj(m)} en un coup d'œil</h2>
     <div class="grid" style="grid-template-columns:repeat(2,1fr)">
