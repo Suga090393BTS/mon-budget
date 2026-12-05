@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v56 · 05/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v57 · 05/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1072,16 +1072,23 @@ function depByBesoin(m){ let besoin=0,envie=0; const byCatB={},byCatE={}, det=de
     if(besoinOf(c,sub)){besoin+=v;byCatB[label]=(byCatB[label]||0)+v;} else {envie+=v;byCatE[label]=(byCatE[label]||0)+v;} }));
   return {besoin,envie,total:besoin+envie,byCatB,byCatE}; }
 function monthsWithDep(){ const s=new Set(); DB.transactions.forEach(t=>{ if(isDepense(t)){const mo=moisVu(t.date); if(mo!=null)s.add(mo);} }); return [...s]; }
-/* ---------- Les moyennes : sur les 12 derniers mois, pas sur l'année civile ----------
+/* ---------- Les 12 derniers mois, pas l'année civile (pour une moyenne, voir moisMoy plus bas) ----------
    mois12() = [{y,m}] du plus ancien au plus récent : pour l'année en cours, les 12 mois qui finissent ce mois-ci (à cheval
-   sur deux années en janvier, sinon les moyennes ne porteraient que sur quelques jours) ; pour une autre année, ses 12 mois.
-   sur12(fn) appelle fn(mois) dans la bonne année (txOfMonth, flowOf… regardent alors ce mois-là). */
+   sur deux années en janvier, sinon les moyennes ne porteraient que sur quelques jours) ; pour une autre année, ses 12 mois. */
 function mois12(){ const n=new Date(), y=anVu(); if(y!==n.getFullYear()) return [...Array(12).keys()].map(m=>({y,m}));
   const L=[]; for(let i=11;i>=0;i--){ const d=new Date(n.getFullYear(),n.getMonth()-i,1); L.push({y:d.getFullYear(),m:d.getMonth()}); } return L; }
-function sur12(fn){ return mois12().map(p=>dansAnnee(p.y,()=>fn(p.m,p.y))); }
-function avgMensuel(){ const L=sur12(m=>txOfMonth(m).some(isDepense)?depByBesoin(m):null).filter(Boolean); if(!L.length)return{besoin:0,envie:0,total:0,n:0};
+/* Pour une MOYENNE, le mois en cours ne compte pas : il n'est pas fini, et il tirerait la moyenne vers le bas en début de mois.
+   moisMoy() = les 12 derniers mois TERMINÉS (jusqu'au mois dernier) ; tant qu'aucun n'a de dépense (tout premier mois
+   d'utilisation), on garde le mois en cours pour ne pas afficher zéro. Pour une autre année : ses 12 mois. */
+function moisMoy(){ const n=new Date(); if(anVu()!==n.getFullYear()) return mois12();
+  const L=[]; for(let i=12;i>=1;i--){ const d=new Date(n.getFullYear(),n.getMonth()-i,1); L.push({y:d.getFullYear(),m:d.getMonth()}); }
+  return L.some(p=>dansAnnee(p.y,()=>txOfMonth(p.m).some(isDepense)))?L:mois12(); }
+function moyEnCours(){ const n=new Date(); return moisMoy().some(p=>p.y===n.getFullYear()&&p.m===n.getMonth()); }   /* vrai = pas encore de mois terminé */
+/* surMoy(fn) appelle fn(mois) dans la bonne année (txOfMonth, flowOf… regardent alors ce mois-là) */
+function surMoy(fn){ return moisMoy().map(p=>dansAnnee(p.y,()=>fn(p.m,p.y))); }
+function avgMensuel(){ const L=surMoy(m=>txOfMonth(m).some(isDepense)?depByBesoin(m):null).filter(Boolean); if(!L.length)return{besoin:0,envie:0,total:0,n:0};
   let b=0,e=0; L.forEach(d=>{b+=d.besoin;e+=d.envie;}); const n=L.length; return{besoin:b/n,envie:e/n,total:(b+e)/n,n}; }
-function avgRevenu(){ const L=sur12(m=>{ const r=txOfMonth(m).filter(isRevenu); return r.length?r.reduce((a,t)=>a+t.montant,0):null; }).filter(v=>v!=null);
+function avgRevenu(){ const L=surMoy(m=>{ const r=txOfMonth(m).filter(isRevenu); return r.length?r.reduce((a,t)=>a+t.montant,0):null; }).filter(v=>v!=null);
   return L.length?L.reduce((a,v)=>a+v,0)/L.length:0; }
 function chargesFixes(){ const seen={}; let dep=0,epargne=0; const items=[];
   (DB.future||[]).forEach(f=>{ const key=f.serieId||f.id; if(seen[key])return; const fr=f.freq||"ponctuel"; if(fr==="ponctuel"||f.statut==="annulé")return; seen[key]=1;
@@ -3634,7 +3641,7 @@ function convertAn(i){ const c=DB.categories[i]; if(!c)return; const v=+c.budget
   c.budget=Math.round(v/12*100)/100; save(); render(); toast("Converti : "+eur(v)+"/an → "+eur(c.budget)+"/mois ✅"); }
 /* proposition : limite €/mois = moyenne dépensée par catégorie (celles sans limite) */
 function proposerPlafonds(){
-  const D=sur12(m=>txOfMonth(m)), n=Math.max(1,D.filter(tx=>tx.some(isDepense)).length); const per={};   /* moyenne des 12 derniers mois */
+  const D=surMoy(m=>txOfMonth(m)), n=Math.max(1,D.filter(tx=>tx.some(isDepense)).length); const per={};   /* moyenne des 12 derniers mois terminés */
   D.flat().filter(pese).forEach(t=>{ const c=t.categorie||""; if(c) per[c]=(per[c]||0)+depVal(t); });
   let done=0;
   activeCats().filter(c=>genreDe(c)==="depense").forEach(c=>{ if(catPlafond(c)>0) return; const amt=Math.round((per[c.name]||0)/n); if(amt>0){ c.budget=amt; done++; } });
@@ -4117,6 +4124,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [57,"05/12","📊 Des moyennes plus justes","Le mois en cours n'entre plus dans tes moyennes : elles ne baissent plus en début de mois, et les limites proposées non plus.","Bilan du mois → Mon train de vie","rapport"],
   [56,"05/12","🛠️ Relecture et corrections","La prévision ne se trompe plus le jour de la paye, le code à l'ouverture est plus solide, et une vingtaine de petits défauts sont corrigés.","",""],
   [55,"04/12","🏷️ Catégorie par paquets","Coche plusieurs opérations et donne-leur une catégorie d'un coup.","Opérations → ☑️ Sélectionner","tx"],
   [54,"04/12","🔎 Chercher partout","La recherche des opérations peut regarder toutes les périodes et toutes les années.","Opérations","tx"],
@@ -4221,7 +4229,7 @@ function viewRapport(){
     ${fluxRow("💰 Coût de vie total","≈ "+eur0(avg.total),"var(--neg)",true)}
     ${avgRev>0?fluxRow("💼 Revenu moyen","≈ "+eur0(avgRev),"var(--pos)"):""}
     ${avgRev>0?fluxRow("📈 Ce que tu peux épargner","≈ "+eur0(avgRev-avg.total),(avgRev-avg.total)>=0?"var(--pos)":"var(--neg)",true):""}
-    <div class="muted" style="font-size:11.5px;margin-top:8px">Moyenne de tes <b>${avg.n||0}</b> mois saisis${anVu()===new Date().getFullYear()?", sur les 12 derniers mois":" en "+anVu()}.</div>
+    <div class="muted" style="font-size:11.5px;margin-top:8px">Moyenne de tes <b>${avg.n||0}</b> mois saisis${anVu()!==new Date().getFullYear()?" en "+anVu():moyEnCours()?", ce mois-ci compris":", sur les 12 derniers mois terminés (ce mois-ci n'est pas compté)"}.</div>
   </div>
 
   ${cf.items.length?`<div class="card"><h2>🔁 Mes charges fixes</h2>
