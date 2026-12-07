@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v64 · 07/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v65 · 07/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1383,7 +1383,7 @@ function saisieCurseur(){ if(navigator.maxTouchPoints>0) return; const m=documen
 async function saveClavier(){ UI.saisieEncore=!(UI.edit&&(UI.edit.id||UI.edit.copie)); try{ await saveTx(); } finally{ UI.saisieEncore=false; } }
 function render(){
   const m=document.getElementById("main");
-  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,neuf:viewNeuf,partage:viewPartage,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
+  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,point:viewPoint,neuf:viewNeuf,partage:viewPartage,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
   m.innerHTML=v();
   updateTop();
   if(UI.tab==="dash") drawBars("barsDash");
@@ -1558,7 +1558,7 @@ function viewDash(){
   /* les blocs de la page, dessinés dans l'ordre choisi (🧩 Organiser cette page) ; un bloc masqué n'est pas calculé */
   const blocs={
     prevision:()=>previsionHTML(dispo),
-    bilans:()=>anneePreteHTML()+bilanPretHTML(),
+    bilans:()=>pointRappelHTML()+anneePreteHTML()+bilanPretHTML(),
     sauvegarde:()=>sauvegardeRappelHTML(),
     comptes:()=>`
   <div class="card"><h2>🏦 Mes comptes <button class="btn ghost sm" style="margin-left:auto;width:auto" onclick="orgComptes()">${UI.orgComptes?"✔️ Terminé":"✏️ Organiser"}</button></h2>
@@ -1566,7 +1566,7 @@ function viewDash(){
     ${parBanque}
     ${caches.length?`<div class="muted" style="font-size:11.5px;margin-top:9px">🚫 Masqué${caches.length>1?"s":""} : ${caches.map(a=>a.emoji+" "+escH(a.name)+bqPoint(a)).join(", ")} — ✏️ Organiser pour ${caches.length>1?"les":"le"} réafficher.</div>`:""}`}
     <div class="muted" style="font-size:12px;margin-top:10px">💡 Première utilisation : recale chaque compte sur ton solde réel dans Réglages (1 clic par compte).</div>
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('abos')">🔁 Mes abonnements</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>`,
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('point')">🗓️ Le point de la semaine</button><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('abos')">🔁 Mes abonnements</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>`,
     courbe:()=>courbeHTML(dispo),
     caisse:()=>caisseRappel,
     dettes:()=>dettesResumeHTML(),
@@ -1603,7 +1603,7 @@ function viewDash(){
    DB.prefs.tdbCartes = [{id, on}] dans l'ordre choisi (partagé entre appareils). cartesDash() le complète : un bloc ajouté
    par une nouvelle version prend sa place habituelle (après son voisin d'avant dans CARTES_DASH), un bloc inconnu est oublié.
    « fixe » : toujours affiché (il porte les boutons de la page, ou le choix de la période dont dépendent les blocs suivants). */
-const CARTES_DASH=[["prevision","🔮 D'ici ta paye"],["bilans","📋 Bilans prêts (mois, année)"],["sauvegarde","💾 Rappel de sauvegarde"],["comptes","🏦 Mes comptes",true],
+const CARTES_DASH=[["prevision","🔮 D'ici ta paye"],["bilans","📋 Point de la semaine et bilans prêts"],["sauvegarde","💾 Rappel de sauvegarde"],["comptes","🏦 Mes comptes",true],
   ["courbe","📈 Courbe du solde"],["caisse","🧮 Rappel de comptage de caisse"],["dettes","🤝 Dettes et autocrédits"],["projets","🎯 Projets d'épargne"],["placements","💹 Suivi des placements"],
   ["avenir","📅 À venir bientôt"],["periode","🗓️ Période et chiffres du mois",true],["barres","📈 Dépenses par mois"],["categories","🏷️ Dépenses par catégorie"],["transferts","🔁 Transferts par compte"],["resume","💬 Résumé"]];
 function cartesDash(){ const connu=new Map(CARTES_DASH.map(c=>[c[0],c])), L=[];
@@ -4179,6 +4179,79 @@ function listeAbos(){ const cle=x=>x.cat+SEP+x.sub+SEP+(x.nom||"").toLowerCase()
   if(y===n.getFullYear()&&n.getMonth()<2){ const lim=addDays(todayISO(),-62);
     dansAnnee(y-1,()=>Analyste.run("all").abonnements).forEach(x=>{ if(!vus.has(cle(x))&&(x.der||"")>=lim){ vus.add(cle(x)); L.push(x); } }); }
   return L.sort((a,b)=>b.parMois-a.parMois); }
+/* ---------- 🗓️ Le point de la semaine (page « point ») ----------
+   Un seul écran pour le rendez-vous de la semaine : ce qui est sorti sur 7 jours, les enveloppes du mois qui chauffent,
+   ce qui tombe dans les 7 jours, et ce qui reste à revoir. Rien n'y est calculé autrement qu'ailleurs (depNettes, catPlafond,
+   upcoming, prevision, verifEtat). « C'est vu » range la date dans DB.prefs.pointVu : le tableau de bord le repropose
+   POINT_JOURS jours plus tard. */
+const POINT_JOURS=7;
+function hebdoEtat(){ const today=todayISO(), du=addDays(today,-(POINT_JOURS-1)), avDu=addDays(du,-POINT_JOURS), avAu=addDays(du,-1);
+  const entre=(a,b)=>DB.transactions.filter(t=>t.date>=a&&t.date<=b);
+  const sem=entre(du,today), det=depNettes(sem), tot=r2(depTotal(sem)), avant=r2(depTotal(entre(avDu,avAu)));
+  const cats=Object.keys(det).map(c=>({c,v:det[c].tot})).sort((a,b)=>b.v-a.v);
+  const deps=sem.filter(isDepense), gros=deps.slice().sort((a,b)=>a.montant-b.montant)[0]||null;
+  const rev=r2(sem.filter(isRevenu).reduce((a,t)=>a+t.montant,0));
+  /* les enveloppes du mois en cours (le vrai mois, pas la période choisie sur le tableau de bord) : à 80 % ou plus */
+  const ym=today.slice(0,7), dm=depNettes(DB.transactions.filter(t=>(t.date||"").slice(0,7)===ym)), env=[]; let nbLim=0;
+  DB.categories.filter(c=>c.active&&genreDe(c)==="depense").forEach(c=>{ const lim=catPlafond(c); if(!(lim>0)) return; nbLim++;
+    const v=r2((dm[c.name]||{tot:0}).tot), r=v/lim; if(r>=.8) env.push({c:c.name,emoji:c.emoji||"",v,lim,r}); });
+  env.sort((a,b)=>b.r-a.r);
+  const p=today.split("-").map(Number), finMois=new Date(p[0],p[1],0).getDate()-p[2];
+  return {today,du,tot,avant,nb:deps.length,cats,gros,rev,env,nbLim,finMois,mois:p[1]-1,retard:overdue(),venir:upcoming(POINT_JOURS),verif:verifEtat().total,der:derniereSaisie()}; }
+function pointVu(){ if(!DB.prefs) DB.prefs={}; DB.prefs.pointVu=todayISO(); save(); go("dash"); toast("✔️ Point de la semaine fait. Je te le repropose dans "+POINT_JOURS+" jours."); }
+/* la carte du tableau de bord : seulement quand le dernier point a POINT_JOURS jours (ou qu'il n'y en a jamais eu) */
+function pointRappelHTML(){ const vu=pref("pointVu")||"";
+  if(vu&&addDays(vu,POINT_JOURS)>todayISO()) return "";
+  if(!(DB.transactions||[]).some(t=>!String(t.id||"").startsWith("seed"))) return "";   /* rien de saisi : rien à regarder */
+  return `<div class="card"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center"><div class="em">🗓️</div><div class="it" style="flex:1"><b>Le point de la semaine</b><div class="muted" style="font-size:12px">Deux minutes : ce qui est sorti, les enveloppes qui chauffent, ce qui tombe dans les 7 jours.${vu?` Dernier point le ${frDate(vu).slice(0,5)}.`:""}</div></div><button class="btn sm" style="width:auto" onclick="go('point')">Faire le point</button></div></div>`; }
+function viewPoint(){ const P=hebdoEtat(), dispo=disponible(computeBalances()), v=prevision(dispo), ok=v.reste>=0, vu=pref("pointVu")||"";
+  const l=(a,b,st)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;font-size:13px;border-bottom:1px solid var(--line);${st||""}"><span style="min-width:0">${a}</span><span style="white-space:nowrap">${b}</span></div>`;
+  const bouton=(txt,act)=>`<div style="margin-top:10px"><button class="btn ghost sm" style="width:auto" onclick="${act}">${txt}</button></div>`;
+  /* 1 · ce qui est sorti */
+  const ecart=r2(P.tot-P.avant);
+  const comp=P.avant<0.005?"Rien n'était sorti les 7 jours d'avant.":Math.abs(ecart)<1?`Autant que les 7 jours d'avant (${eur(P.avant)}).`
+    :ecart>0?`<b class="neg">${eur(ecart)} de plus</b> que les 7 jours d'avant (${eur(P.avant)}).`:`<b class="pos">${eur(-ecart)} de moins</b> que les 7 jours d'avant (${eur(P.avant)}).`;
+  const sorti=!P.nb?`<div class="muted" style="font-size:13px">Aucune dépense saisie sur ces 7 jours. Si tu as dépensé, c'est le moment de rattraper la saisie.</div>${bouton("➕ Saisir une opération","go('saisie')")}`
+    :`<div style="font-size:22px;font-weight:800;margin:2px 0 2px">${eur(P.tot)}</div>
+      <div class="muted" style="font-size:12.5px;margin-bottom:8px">${P.nb} dépense${P.nb>1?"s":""}. ${comp}</div>
+      ${P.cats.slice(0,4).map(x=>l(escH(x.c),`<b>${eur(x.v)}</b>`)).join("")}
+      ${P.cats.length>4?l(`<span class="muted">${P.cats.length-4} autre${P.cats.length>5?"s":""} catégorie${P.cats.length>5?"s":""}</span>`,eur(P.cats.slice(4).reduce((a,x)=>a+x.v,0))):""}
+      ${P.gros?`<div class="muted" style="font-size:12.5px;margin-top:8px">Le plus gros achat : <b>${eur(-P.gros.montant)}</b>, ${escH(P.gros.note||P.gros.sousCategorie||P.gros.categorie||"sans libellé")} (${frDate(P.gros.date).slice(0,5)}).</div>`:""}
+      ${P.rev>0?`<div class="muted" style="font-size:12.5px;margin-top:4px">Entré sur la même période : <b class="pos">${eur(P.rev)}</b>.</div>`:""}
+      ${bouton("Voir les opérations →","go('tx')")}`;
+  /* 2 · les enveloppes */
+  const jr=P.finMois>0?`pour les ${P.finMois} jour${P.finMois>1?"s":""} qui restent`:"jusqu'à ce soir";
+  const env=!P.nbLim?`<div class="muted" style="font-size:13px">Tu n'as pas encore fixé de limite. Avec une limite par enveloppe, tu verras ici celles qui approchent du plafond.</div>`
+    :!P.env.length?`<div style="font-weight:700;color:var(--pos)">✅ Aucune enveloppe n'approche de sa limite</div><div class="muted" style="font-size:12.5px;margin-top:3px">${P.nbLim} enveloppe${P.nbLim>1?"s":""} suivie${P.nbLim>1?"s":""}, toutes sous 80 %.</div>`
+    :P.env.map(x=>{ const col=x.r>1?"var(--neg)":"var(--warn)";
+      return `<div style="padding:7px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span>${x.emoji} <b>${escH(x.c)}</b></span><span style="white-space:nowrap"><b style="color:${col}">${eur(x.v)}</b> <span class="muted">/ ${eur(x.lim)}</span></span></div>
+        <div class="track" style="height:8px;margin:4px 0"><div class="fill" style="width:${Math.min(x.r*100,100)}%;background:${col}"></div></div>
+        <div class="muted" style="font-size:12px">${x.r>1?`Dépassée de <b class="neg">${eur(x.v-x.lim)}</b>.`:`Il reste <b>${eur(x.lim-x.v)}</b> ${jr}.`}</div></div>`; }).join("");
+  /* 3 · les 7 prochains jours */
+  const fv=f=>{ if(f.type!=="transfer") return f.montant; const a=isLiquid(f.from), b=isLiquid(f.to); return a===b?0:a?-Math.abs(f.montant):Math.abs(f.montant); };
+  const fl=(f,retard)=>{ const x=fv(f); return l(`${retard?"⏰":"📌"} ${frDateJ(f.date)} · <b>${escH(f.nom||f.categorie||"")}</b>${retard?' <span class="neg" style="font-size:11.5px">en retard</span>':""}`,
+    `<b class="${x<0?"neg":x>0?"pos":""}">${f.type==="transfer"&&!x?eur(Math.abs(f.montant)):eur(x)}</b>`); };
+  const tous=P.retard.concat(P.venir), aPayer=r2(tous.reduce((a,f)=>a+Math.max(0,-fv(f)),0));
+  const fin=v.src==="mois"?"d'ici la fin du mois":"d'ici ta paye";
+  const phrase=!ok?`<b class="neg">⚠️ Il te manquera ${eur(-v.reste)}</b> ${fin}.`:v.src==="attendue"?`Il te reste <b>${eur(v.reste)}</b> en attendant ta paye.`:`Tout compté, tu peux dépenser <b style="color:var(--pos)">${eur(v.parJour)} par jour</b> ${fin}.`;
+  const venir=`${tous.length?P.retard.map(f=>fl(f,true)).join("")+P.venir.map(f=>fl(f,false)).join("")+(aPayer>0?l("<b>À payer en tout</b>",`<b>${eur(aPayer)}</b>`,"border-bottom:0"):"")
+      :`<div class="muted" style="font-size:13px">Aucun paiement prévu dans les 7 jours.</div>`}
+    <div style="margin-top:8px;padding:9px 11px;border-radius:14px;background:var(--surface-2);font-size:13px">${phrase}</div>
+    ${bouton("Voir les paiements prévus →","go('avenir')")}`;
+  /* 4 · à revoir */
+  const j=P.der?Math.round((new Date(P.today)-new Date(P.der))/864e5):null, revoir=[];
+  if(P.verif) revoir.push(l(`🔍 <b>${P.verif}</b> point${P.verif>1?"s":""} à vérifier dans tes opérations`,`<button class="btn sm" style="width:auto;padding:5px 10px" onclick="go('verif')">Vérifier</button>`));
+  if(P.retard.length) revoir.push(l(`⏰ <b>${P.retard.length}</b> paiement${P.retard.length>1?"s":""} prévu${P.retard.length>1?"s":""} dont la date est passée`,`<button class="btn sm" style="width:auto;padding:5px 10px" onclick="go('avenir')">Voir</button>`));
+  if(j!=null&&j>=3) revoir.push(l(`✍️ Ta dernière saisie date d'il y a <b>${j} jours</b>`,`<button class="btn sm" style="width:auto;padding:5px 10px" onclick="go('saisie')">Saisir</button>`));
+  return `<div class="pagehead">🗓️ Le point de la semaine</div>
+  <div class="muted" style="font-size:12.5px;margin:-4px 0 12px">Deux minutes, une fois par semaine. Rien n'est changé tant que tu ne touches pas un bouton.</div>
+  <div class="card"><h2>💸 Ce qui est sorti <span class="tag">du ${frDate(P.du).slice(0,5)} au ${frDate(P.today).slice(0,5)}</span></h2>${sorti}</div>
+  <div class="card"><h2>🚦 Mes enveloppes <span class="tag">${MONTHS[P.mois]}</span></h2>${env}${bouton("Voir mes enveloppes →","ouvrirBudget('enveloppes')")}</div>
+  <div class="card"><h2>📅 Les 7 prochains jours</h2>${venir}</div>
+  <div class="card"><h2>🧹 À revoir</h2>${revoir.length?revoir.join(""):`<div style="font-weight:700;color:var(--pos)">✅ Rien à revoir</div><div class="muted" style="font-size:12.5px;margin-top:3px">Aucune opération à vérifier, aucun paiement en retard${j!=null?`, dernière saisie ${j===0?"aujourd'hui":j===1?"hier":"il y a "+j+" jours"}`:""}.</div>`}</div>
+  <button class="btn" onclick="pointVu()">✔️ C'est vu pour cette semaine</button>
+  <div class="muted" style="font-size:12px;margin:8px 0 12px;text-align:center">${vu?`Dernier point le ${frDate(vu).slice(0,5)}. `:""}Le tableau de bord te le reproposera dans ${POINT_JOURS} jours.</div>
+  <button class="btn ghost sm" onclick="go('dash')">← Tableau de bord</button>`; }
 function viewAbos(){ const L=listeAbos(), tot=L.reduce((a,x)=>a+x.parMois,0);
   const leger=L.filter(x=>x.niv==="plaisir"||x.niv==="evitable"), totL=leger.reduce((a,x)=>a+x.parMois,0);
   const sansRappel=L.filter(x=>!x.prevu);
@@ -4362,6 +4435,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [65,"07/12","🗓️ Le point de la semaine","Un seul écran, deux minutes : ce qui est sorti en 7 jours, les enveloppes qui chauffent, ce qui tombe dans les 7 jours et ce qui reste à revoir. Le tableau de bord te le propose chaque semaine.","Tableau de bord","point"],
   [64,"07/12","⌨️ Saisir sans la souris","Sur l'ordinateur : le curseur arrive dans Montant, Tab passe d'un champ à l'autre, ↓ choisit un libellé proposé, Entrée ajoute et prépare la suivante.","Saisie","saisie"],
   [63,"07/12","⌨️ Les dates au clavier","Sur l'ordinateur, toutes les dates se tapent : 6, 6/12 ou 6 décembre 2026. Tab passe au champ suivant, ↑ et ↓ changent d'un jour.","Partout où il y a une date",""],
   [62,"05/12","🛟 Tickets partagés surveillés","Si une part d'un ticket revient après une synchronisation entre deux appareils, « Vérifier mes opérations » te le signale.","Opérations → 🔍 Vérifier mes opérations","verif"],
