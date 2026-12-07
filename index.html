@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v66 · 07/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v67 · 07/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1180,9 +1180,10 @@ const Vigie = {
     const tx=txOfMonth(refMonth);
     /* tes limites (Budget → Enveloppes) : celle de la catégorie et celles des sous-catégories, sur les dépenses nettes */
     const det=depNettes(tx), over=[],risk=[];
-    const chk=(lbl,v,b)=>{ if(b>0){ const r=v/b; if(r>1)over.push([lbl,v,b,r]); else if(r>=.8)risk.push([lbl,v,b,r]); } };
+    const chk=(lbl,v,b,seuil)=>{ if(b>0){ const r=v/b; if(r>1)over.push([lbl,v,b,r]); else if(r>=(seuil||.8))risk.push([lbl,v,b,r]); } }, cumV=depCumul(anVu(),refMonth);
     DB.categories.filter(c=>genreDe(c)==="depense").forEach(c=>{ const d=det[c.name]; if(!d) return;
-      chk(c.name,d.tot,catPlafond(c)); (c.subs||[]).forEach(s=>chk(c.name+" / "+s,d.subs[s]||0,subPlafond(c,s))); });
+      if(catAnnee(c)) chk(c.name+" (sur l'année)",(cumV[c.name]||{tot:0}).tot,catPlafond(c)*12,SEUIL_AN); else chk(c.name,d.tot,catPlafond(c));
+      (c.subs||[]).forEach(s=>chk(c.name+" / "+s,d.subs[s]||0,subPlafond(c,s))); });
     over.sort((a,b)=>b[3]-a[3]); risk.sort((a,b)=>b[3]-a[3]);
     over.slice(0,5).forEach(o=>out.push({em:"🚨",txt:`Budget <b>${escH(o[0])}</b> dépassé : ${eur(o[1])} pour ${eur(o[2])} prévus (<b class="neg">+${Math.round((o[3]-1)*100)}%</b>).`}));
     risk.slice(0,4).forEach(o=>out.push({em:"⚠️",txt:`Budget <b>${escH(o[0])}</b> bientôt atteint : ${eur(o[1])} / ${eur(o[2])} (${Math.round(o[3]*100)}%).`}));
@@ -1242,7 +1243,10 @@ const Analyste={
     /* ⚖️ la balance : combien par niveau */
     const split={obligatoire:0,essentiel:0,plaisir:0,evitable:0}; lignes.forEach(l=>{ split[l.niv]+=l.v; });
     /* 🎯 le contrôleur : au-dessus de la limite (enveloppe, sous-catégorie), et ce qui n'a pas de limite */
-    const depasse=Object.keys(det).map(cn=>{ const c=catObj(cn), lim=c?catPlafond(c)*nb:0; return {cat:cn,v:det[cn].tot,lim,plus:det[cn].tot-lim}; })
+    const cumA=annee?null:depCumul(anVu(),m);
+    const depasse=Object.keys(det).map(cn=>{ const c=catObj(cn);
+        if(catAnnee(c)){ const lim=catPlafond(c)*12, v=annee?det[cn].tot:(cumA[cn]||{tot:0}).tot; return {cat:cn,v,lim,plus:Math.min(v-lim,det[cn].tot),an:true}; }   /* 📅 sur l'année ; « de trop » = au plus ce qui est sorti sur la période */
+        const lim=c?catPlafond(c)*nb:0; return {cat:cn,v:det[cn].tot,lim,plus:det[cn].tot-lim}; })
       .filter(x=>x.lim>0&&x.plus>0.005).sort((a,b)=>b.plus-a.plus);
     const subDepasse=lignes.filter(l=>l.lim>0&&l.v>l.lim+0.005).map(l=>Object.assign({plus:l.v-l.lim},l)).sort((a,b)=>b.plus-a.plus);
     const sansLimite=Object.keys(det).filter(cn=>{ const c=catObj(cn); return !(c&&catPlafond(c)>0); }).map(cn=>({cat:cn,v:det[cn].tot})).sort((a,b)=>b.v-a.v);
@@ -1320,7 +1324,7 @@ const Coach={
     if(paye>0&&fl.rev<paye-0.005&&!encours) causes.push({em:"💶",v:paye-fl.rev,txt:`Ta paye a été plus basse que prévu : <b>${eur(fl.rev)}</b> au lieu de ${eur(paye)}, soit <b class="neg">${eur(paye-fl.rev)}</b> de moins.`});
     if(encours&&paye>0&&fl.rev<0.005) causes.push({em:"💶",v:0,txt:"Ta paye de ce mois n'est pas encore enregistrée : le coach jugera vraiment à la fin du mois."});
     if(repris>0.005) causes.push({em:"🐷",v:repris,txt:`Tu as repris <b class="neg">${eur(repris)}</b> sur ton épargne ${encours?"ce mois-ci":"ce mois-là"}.`});
-    const deb=Object.keys(N.det).map(cn=>{ const c=catObj(cn), lim=c?catPlafond(c):0; return [cn,lim>0?N.det[cn].tot-lim:0]; }).filter(x=>x[1]>0.005).sort((a,b)=>b[1]-a[1]);
+    const cumC=depCumul(anVu(),mo), deb=Object.keys(N.det).map(cn=>{ const c=catObj(cn), lim=c?catPlafond(c):0; if(catAnnee(c)) return [cn,Math.min((cumC[cn]||{tot:0}).tot-lim*12,N.det[cn].tot)]; return [cn,lim>0?N.det[cn].tot-lim:0]; }).filter(x=>x[1]>0.005).sort((a,b)=>b[1]-a[1]);
     const debT=deb.reduce((a,x)=>a+x[1],0);
     if(debT>0.005) causes.push({em:"🎯",v:debT,txt:`Tes enveloppes ont débordé de <b class="neg">${eur(debT)}</b> : ${deb.slice(0,3).map(x=>`${escH(x[0])} <span class="neg">+${eur(x[1])}</span>`).join(", ")}.`});
     const sl=Object.keys(N.det).filter(cn=>{ const c=catObj(cn); return !(c&&catPlafond(c)>0); }).map(cn=>[cn,N.det[cn].tot]).sort((a,b)=>b[1]-a[1]), slT=sl.reduce((a,x)=>a+x[1],0);
@@ -1862,9 +1866,9 @@ function onCatChange(){ const c=document.getElementById("fCat").value, ss=docume
 function envEtat(cat,sub,date,montant,sansId){ const c=catObj(cat), mo=monthOf(date), y=anDe(date);
   if(!c||genreDe(c)!=="depense"||mo==null||!y) return [];
   const det=depNettes(dansAnnee(y,()=>txOfMonth(mo)).filter(t=>t.id!==sansId)), d=det[cat]||{tot:0,subs:{}}, m=Math.max(0,+montant||0), out=[];
-  const une=(nom,lim,fait)=>{ if(!(lim>0)) return; const apres=fait+m, reste=Math.round((lim-apres)*100)/100;
-    out.push({nom,lim,fait,apres,reste,niveau:reste<-0.005?"rouge":apres/lim>=0.8?"orange":"vert",dejaDepasse:fait>lim+0.005}); };
-  une(cat,catPlafond(c),d.tot); if(sub) une(cat+" / "+sub,subPlafond(c,sub),d.subs[sub]||0);
+  const une=(nom,lim,fait,an)=>{ if(!(lim>0)) return; const apres=fait+m, reste=Math.round((lim-apres)*100)/100;
+    out.push({nom,lim,fait,apres,reste,an:!!an,niveau:reste<-0.005?"rouge":apres/lim>=(an?SEUIL_AN:0.8)?"orange":"vert",dejaDepasse:fait>lim+0.005}); };
+  if(catAnnee(c)) une(cat+" · 📅 à l'année",catPlafond(c)*12,(depCumul(y,mo,sansId)[cat]||{tot:0}).tot,true); else une(cat,catPlafond(c),d.tot); if(sub) une(cat+" / "+sub,subPlafond(c,sub),d.subs[sub]||0);
   return out; }
 function envHint(){ const h=document.getElementById("envHint"), cs=document.getElementById("fCat"); if(!h) return;
   const cache=()=>{ h.style.display="none"; h.innerHTML=""; };
@@ -1878,7 +1882,7 @@ function envHint(){ const h=document.getElementById("envHint"), cs=document.getE
       :m>0?`${e.niveau==="orange"?"⚠️":"✅"} Après cette dépense, il te restera <b>${eur(e.reste)}</b>`:`${e.niveau==="orange"?"⚠️":"🎯"} Il te reste <b>${eur(e.reste)}</b>`;
     return `<div style="padding:8px 11px;border-radius:14px;background:var(--surface-2);border-left:4px solid ${coul};margin-bottom:6px">
       <div style="color:${coul};font-weight:650">${txt}</div>
-      <div class="muted" style="font-size:11.5px;margin:2px 0 5px">${escH(e.nom)} · ${eur(e.fait)} dépensés sur ${eur(e.lim)} en ${quand}</div>
+      <div class="muted" style="font-size:11.5px;margin:2px 0 5px">${escH(e.nom)} · ${eur(e.fait)} dépensés sur ${eur(e.lim)} ${e.an?"depuis janvier"+(anDe(date)===n.getFullYear()?"":" "+anDe(date)):"en "+quand}</div>
       <div style="height:6px;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:${pct}%;background:${coul}"></div></div></div>`; }).join("");
   h.style.display="block"; }
 /* sous la catégorie : ce que ça va faire (remboursement d'une enveloppe, argent avec une personne) */
@@ -3525,6 +3529,15 @@ function moisRenseignes(){
 function payeAnnuelle(){ const ms=moisRenseignes(); return { tot:ms.reduce((a,m)=>a+payeDuMois(m),0), n:ms.length }; }
 /* plafond = limite mensuelle de la catégorie (un prix annuel se convertit en mensuel via ÷12) */
 function catPlafond(c){ return Math.round((+c.budget||0)*100)/100; }
+/* 📅 Enveloppe « à l'année » (c.annee, case dans Budget → Enveloppes) : pour ce qui ne tombe pas chaque mois (fêtes, abonnement
+   annuel, entretien). Elle n'est plus jugée mois par mois mais sur l'année : dépensé depuis janvier, comparé à 12 × la limite.
+   La limite reste saisie en €/mois (ce qu'il faut mettre de côté) et compte toujours au mois dans « à dépenser ».
+   Orange à partir de SEUIL_AN (pas 80 % : en novembre, une dépense régulière y est déjà). Les sous-catégories restent au mois. */
+const SEUIL_AN=.9;
+function catAnnee(c){ return !!(c&&c.annee&&catPlafond(c)>0); }
+function depCumul(y,m,sansId){ return depNettes(DB.transactions.filter(t=>anDe(t.date)===y&&(m==="all"||monthOf(t.date)<=m)&&t.id!==sansId)); }
+function setCatAnnee(i,on){ const c=DB.categories[i]; if(!c) return; if(on) c.annee=true; else delete c.annee; save(); render();
+  toast(on?"📅 « "+c.name+" » se juge maintenant sur l'année : "+eur(catPlafond(c)*12)+" depuis janvier":"« "+c.name+" » se juge de nouveau mois par mois"); }
 function aDepenserCardHTML(totPlaf,m,nbMois){
   const annee=(m==="all");
   const pa=annee?payeAnnuelle():null;
@@ -3675,10 +3688,11 @@ function viewEnveloppes(m){
   /* la paye et l'argent ne sont pas des enveloppes : ils sont suivis dans l'onglet 💰 Entrées */
   const cats=DB.categories.map((c,i)=>({c,i,plaf:catPlafond(c)*nbMois,dep:spentM[c.name]||0,remb:rembM[c.name]||0}))
     .map(x=>Object.assign(x,{sMois:Math.round((x.dep-x.remb)*100)/100})).filter(x=>x.c.active&&genreDe(x.c)==="depense");
-  const totPlaf=cats.reduce((a,x)=>a+x.plaf,0);
+  const totPlaf=cats.reduce((a,x)=>a+x.plaf,0), cum=annee?null:depCumul(anVu(),m);
   const inputs=x=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11.5px" class="muted">
       <span style="display:inline-flex;align-items:center;gap:3px">€/mois <input type="number" min="0" step="5" placeholder="0" value="${x.c.budget||""}" onchange="setCatBudget(${x.i},this.value)" style="width:64px;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);text-align:right"></span>
       ${x.c.budget>0?`<button class="btn ghost sm" style="width:auto;padding:3px 8px;font-size:10.5px" title="J'ai tapé un prix à l'année ? Clique pour le diviser par 12 et le passer en mensuel" onclick="convertAn(${x.i})">c'était par an ÷12</button>`:""}
+      ${x.c.budget>0?`<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer" title="Pour ce qui ne tombe pas chaque mois : l'enveloppe est jugée sur l'année, pas mois par mois"><input type="checkbox" ${x.c.annee?"checked":""} onchange="setCatAnnee(${x.i},this.checked)" style="width:auto;margin:0"> 📅 à l'année</label>`:""}
       ${nivSelect(x.i,"",niveauCat(x.c))}
     </div>`;
   const subLigne=(x,s,v)=>{ const c=x.c, enListe=!!s&&(c.subs||[]).indexOf(s)>=0, lim=enListe?subPlafond(c,s)*nbMois:0, r=lim?v/lim:0,
@@ -3696,12 +3710,13 @@ function viewEnveloppes(m){
     return pli("env:"+c.name,`<span class="tot"><span style="font-size:12.5px">📂 <b>Sous-catégories</b> <span class="muted">(${noms.filter(Boolean).length})</span></span><span class="muted" style="font-size:11.5px">${rep>0?`<span class="${trop?"neg":""}">réparti ${eur(rep)}${plaf>0?" / "+eur(plaf):""}</span>`:"touche pour le détail"}</span></span>`,
       `<div class="muted" style="font-size:11px;margin:6px 0 2px">Une limite par sous-catégorie, si tu veux : elle se range dans celle de l'enveloppe.${trop?` <b class="neg">Tes sous-catégories font plus que l'enveloppe : monte sa limite.</b>`:""} Touche une sous-catégorie pour le détail, nom par nom.</div>`
       +noms.map(s=>subLigne(x,s,d.subs[s]||0)).join(""),"sous"); };
-  const row=x=>{ const net=Math.max(0,x.sMois), has=x.plaf>0, r=has?net/x.plaf:0, pct=Math.min(r*100,100), col=r>1?"var(--neg)":r>=.8?"var(--warn)":"var(--pos)", reste=x.plaf-net;
-    return `<div class="bbar"><div class="top"><span>${escH(x.c.emoji)} <b>${escH(x.c.name)}</b> ${nivEmo(niveauCat(x.c))}</span>
-      <span style="color:${has?col:'var(--muted)'}">${has?`${eur0(net)} <span class="muted">/ ${eur0(x.plaf)}</span>`:`${eur0(net)} <span class="muted">dépensés</span>`}</span></div>
+  const row=x=>{ const an=catAnnee(x.c), moisNet=Math.max(0,x.sMois), net=an&&!annee?r2((cum[x.c.name]||{tot:0}).tot):moisNet, plaf=an?r2(catPlafond(x.c)*12):x.plaf;
+    const has=plaf>0, r=has?net/plaf:0, pct=Math.min(r*100,100), col=r>1?"var(--neg)":r>=(an?SEUIL_AN:.8)?"var(--warn)":"var(--pos)", reste=plaf-net;
+    return `<div class="bbar"><div class="top"><span>${escH(x.c.emoji)} <b>${escH(x.c.name)}</b> ${nivEmo(niveauCat(x.c))}${an?' <span class="etq">📅 à l\'année</span>':""}</span>
+      <span style="color:${has?col:'var(--muted)'}">${has?`${eur0(net)} <span class="muted">/ ${eur0(plaf)}</span>`:`${eur0(net)} <span class="muted">dépensés</span>`}</span></div>
       ${has?`<div class="track"><div class="fill" style="width:${pct}%;background:${col}"></div></div>`:""}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:5px;flex-wrap:wrap;gap:6px">
-        ${has?`<span class="muted" style="font-size:11.5px">${reste>=0?`reste <b class="pos">${eur0(reste)}</b>`:`dépassé de <b class="neg">${eur0(-reste)}</b>`}</span>`:`<span class="muted" style="font-size:11.5px">pas encore de limite</span>`}
+        ${has?`<span class="muted" style="font-size:11.5px">${an?"depuis janvier · ":""}${reste>=0?`reste <b class="pos">${eur0(reste)}</b>${an?" jusqu'à fin décembre":""}`:`dépassé de <b class="neg">${eur0(-reste)}</b>`}${an&&!annee?` · ${MONTHS[m]} : <b>${eur0(moisNet)}</b>`:""}</span>`:`<span class="muted" style="font-size:11.5px">pas encore de limite</span>`}
         ${inputs(x)}
       </div>${x.remb>0.005?`<div class="muted" style="font-size:11px;margin-top:3px">↩️ ${eur0(x.dep)} payés − <b class="pos">${eur0(x.remb)}</b> remboursés${x.sMois<-0.005?` <span>(le reste rembourse une dépense d'un autre mois)</span>`:""}</div>`:""}
       ${subsHTML(x)}</div>`;};
@@ -3714,7 +3729,7 @@ function viewEnveloppes(m){
   <div class="card"><h2>Mes enveloppes — ${annee?"toute l'année":MONTHS[m]}</h2>
     <div class="muted" style="font-size:12px;margin-bottom:10px">${annee
       ? `Tes dépenses <b>cumulées</b> sur l'année, comparées à tes limites mensuelles multipliées par les <b>${nbMois} mois</b> que tu as saisis.`
-      : `Mets une limite <b>par mois</b> pour chaque catégorie. Un abonnement à l'année ? Tape son prix dans la case, puis clique <b>« c'était par an ÷12 »</b> : l'app le passe en mensuel.`}
+      : `Mets une limite <b>par mois</b> pour chaque catégorie. Un abonnement à l'année ? Tape son prix dans la case, puis clique <b>« c'était par an ÷12 »</b> : l'app le passe en mensuel. Une dépense qui ne tombe pas chaque mois (fêtes, entretien) ? Coche <b>📅 à l'année</b> : l'enveloppe est jugée sur 12 mois, depuis janvier.`}
       Touche <b>📂 Sous-catégories</b> pour leur donner une limite et voir le détail, nom par nom.
       <button class="btn ghost sm" style="display:inline;width:auto;padding:3px 8px" onclick="proposerPlafonds()">💡 propose-moi des montants</button></div>
     ${cats.map(row).join("")}</div>`;
@@ -3758,7 +3773,7 @@ function viewAnalyse(m){
   const sumPlus=A.depasse.reduce((a,x)=>a+x.plus,0);
   const ctrl=carte("🎯","Enveloppes dépassées","LE CONTRÔLEUR",
     A.depasse.length?`<b class="neg">${A.depasse.length}</b> enveloppe${A.depasse.length>1?"s ont":" a"} dépassé ${A.depasse.length>1?"leur":"sa"} limite ${lab} : <b class="neg">${f(sumPlus)}</b> de trop.`:`✅ Aucune enveloppe ne dépasse sa limite ${lab}.`,
-    liste("dep","Les enveloppes dépassées",A.depasse.length,A.depasse.map(x=>ligne(x.cat,"",`<b class="neg">+${f(x.plus)}</b>`,`${eur(x.v)} pour ${eur(x.lim)} prévus${annee?` en ${A.nb} mois`:""}`)).join(""))
+    liste("dep","Les enveloppes dépassées",A.depasse.length,A.depasse.map(x=>ligne(x.cat,"",`<b class="neg">+${f(x.plus)}</b>`,`${eur(x.v)} pour ${eur(x.lim)} prévus${x.an?" sur l'année":annee?` en ${A.nb} mois`:""}`)).join(""))
     +liste("subdep","Les sous-catégories dépassées",A.subDepasse.length,A.subDepasse.map(x=>ligne(x.cat,x.sub,`<b class="neg">+${f(x.plus)}</b>`,`${eur(x.v)} pour ${eur(x.lim)} prévus${annee?` en ${A.nb} mois`:""}`,x.niv)).join(""))
     +liste("sanslim","❔ Sans limite",A.sansLimite.length,A.sansLimite.map(x=>ligne(x.cat,"",`<b>${f(x.v)}</b>`,"pas de limite : rien ne la retient")).join("")
       +`<button class="btn ghost sm" style="margin-top:8px" onclick="proposerPlafonds()">💡 propose-moi des limites</button>`));
@@ -4193,10 +4208,11 @@ function hebdoEtat(){ const today=todayISO(), du=addDays(today,-(POINT_JOURS-1))
   const rev=r2(sem.filter(isRevenu).reduce((a,t)=>a+t.montant,0));
   /* les enveloppes du mois en cours (le vrai mois, pas la période choisie sur le tableau de bord) : à 80 % ou plus */
   const ym=today.slice(0,7), dm=depNettes(DB.transactions.filter(t=>(t.date||"").slice(0,7)===ym)), env=[]; let nbLim=0;
-  DB.categories.filter(c=>c.active&&genreDe(c)==="depense").forEach(c=>{ const lim=catPlafond(c); if(!(lim>0)) return; nbLim++;
-    const v=r2((dm[c.name]||{tot:0}).tot), r=v/lim; if(r>=.8) env.push({c:c.name,emoji:c.emoji||"",v,lim,r}); });
+  const p=today.split("-").map(Number), da=depCumul(p[0],p[1]-1);
+  DB.categories.filter(c=>c.active&&genreDe(c)==="depense").forEach(c=>{ const an=catAnnee(c), lim=r2(catPlafond(c)*(an?12:1)); if(!(lim>0)) return; nbLim++;
+    const v=r2(((an?da:dm)[c.name]||{tot:0}).tot), r=v/lim; if(r>=(an?SEUIL_AN:.8)) env.push({c:c.name,emoji:c.emoji||"",v,lim,r,an}); });
   env.sort((a,b)=>b.r-a.r);
-  const p=today.split("-").map(Number), finMois=new Date(p[0],p[1],0).getDate()-p[2];
+  const finMois=new Date(p[0],p[1],0).getDate()-p[2];
   return {today,du,tot,avant,nb:deps.length,cats,gros,rev,env,nbLim,finMois,mois:p[1]-1,retard:overdue(),venir:upcoming(POINT_JOURS),verif:verifEtat().total,der:derniereSaisie()}; }
 function pointVu(){ if(!DB.prefs) DB.prefs={}; DB.prefs.pointVu=todayISO(); save(); go("dash"); toast("✔️ Point de la semaine fait. Je te le repropose dans "+POINT_JOURS+" jours."); }
 /* la carte du tableau de bord : seulement quand le dernier point a POINT_JOURS jours (ou qu'il n'y en a jamais eu) */
@@ -4222,11 +4238,11 @@ function viewPoint(){ const P=hebdoEtat(), dispo=disponible(computeBalances()), 
   /* 2 · les enveloppes */
   const jr=P.finMois>0?`pour les ${P.finMois} jour${P.finMois>1?"s":""} qui restent`:"jusqu'à ce soir";
   const env=!P.nbLim?`<div class="muted" style="font-size:13px">Tu n'as pas encore fixé de limite. Avec une limite par enveloppe, tu verras ici celles qui approchent du plafond.</div>`
-    :!P.env.length?`<div style="font-weight:700;color:var(--pos)">✅ Aucune enveloppe n'approche de sa limite</div><div class="muted" style="font-size:12.5px;margin-top:3px">${P.nbLim} enveloppe${P.nbLim>1?"s":""} suivie${P.nbLim>1?"s":""}, toutes sous 80 %.</div>`
+    :!P.env.length?`<div style="font-weight:700;color:var(--pos)">✅ Aucune enveloppe n'approche de sa limite</div><div class="muted" style="font-size:12.5px;margin-top:3px">${P.nbLim} enveloppe${P.nbLim>1?"s":""} suivie${P.nbLim>1?"s":""}, aucune près de sa limite.</div>`
     :P.env.map(x=>{ const col=x.r>1?"var(--neg)":"var(--warn)";
-      return `<div style="padding:7px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span>${x.emoji} <b>${escH(x.c)}</b></span><span style="white-space:nowrap"><b style="color:${col}">${eur(x.v)}</b> <span class="muted">/ ${eur(x.lim)}</span></span></div>
+      return `<div style="padding:7px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span>${x.emoji} <b>${escH(x.c)}</b>${x.an?' <span class="muted" style="font-size:11.5px">📅 sur l\'année</span>':""}</span><span style="white-space:nowrap"><b style="color:${col}">${eur(x.v)}</b> <span class="muted">/ ${eur(x.lim)}</span></span></div>
         <div class="track" style="height:8px;margin:4px 0"><div class="fill" style="width:${Math.min(x.r*100,100)}%;background:${col}"></div></div>
-        <div class="muted" style="font-size:12px">${x.r>1?`Dépassée de <b class="neg">${eur(x.v-x.lim)}</b>.`:`Il reste <b>${eur(x.lim-x.v)}</b> ${jr}.`}</div></div>`; }).join("");
+        <div class="muted" style="font-size:12px">${x.r>1?`Dépassée de <b class="neg">${eur(x.v-x.lim)}</b>.`:`Il reste <b>${eur(x.lim-x.v)}</b> ${x.an?"jusqu'à fin décembre":jr}.`}</div></div>`; }).join("");
   /* 3 · les 7 prochains jours */
   const fv=f=>{ if(f.type!=="transfer") return f.montant; const a=isLiquid(f.from), b=isLiquid(f.to); return a===b?0:a?-Math.abs(f.montant):Math.abs(f.montant); };
   const fl=(f,retard)=>{ const x=fv(f); return l(`${retard?"⏰":"📌"} ${frDateJ(f.date)} · <b>${escH(f.nom||f.categorie||"")}</b>${retard?' <span class="neg" style="font-size:11.5px">en retard</span>':""}`,
@@ -4435,6 +4451,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [67,"07/12","📅 Des enveloppes à l'année","Pour ce qui ne tombe pas chaque mois (fêtes, entretien, abonnement annuel) : coche « à l'année » et l'enveloppe est jugée sur 12 mois, depuis janvier, au lieu de virer au rouge un seul mois.","Budget → Enveloppes","budget"],
   [66,"07/12","📊 Heures : le récap par mois en semaines","Chaque mois est compté en semaines entières, comme ta paie : 4 ou 5 semaines, plus de comparaison aux 182 h que tu ne fais jamais dans un mois.","Horaires → Mes heures","horaires"],
   [65,"07/12","🗓️ Le point de la semaine","Un seul écran, deux minutes : ce qui est sorti en 7 jours, les enveloppes qui chauffent, ce qui tombe dans les 7 jours et ce qui reste à revoir. Le tableau de bord te le propose chaque semaine.","Tableau de bord","point"],
   [64,"07/12","⌨️ Saisir sans la souris","Sur l'ordinateur : le curseur arrive dans Montant, Tab passe d'un champ à l'autre, ↓ choisit un libellé proposé, Entrée ajoute et prépare la suivante.","Saisie","saisie"],
