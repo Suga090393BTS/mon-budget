@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v62 · 05/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v63 · 07/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -4345,6 +4345,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [63,"07/12","⌨️ Les dates au clavier","Sur l'ordinateur, toutes les dates se tapent : 6, 6/12 ou 6 décembre 2026. Tab passe au champ suivant, ↑ et ↓ changent d'un jour.","Partout où il y a une date",""],
   [62,"05/12","🛟 Tickets partagés surveillés","Si une part d'un ticket revient après une synchronisation entre deux appareils, « Vérifier mes opérations » te le signale.","Opérations → 🔍 Vérifier mes opérations","verif"],
   [61,"05/12","💰 Solde prévu jour par jour","Dans le calendrier, touche un jour : tu vois ce qu'il te restera ce soir-là après les paiements prévus, et le jour où tu passerais sous zéro est entouré en rouge.","À venir → 🗓️ Calendrier","avenir"],
   [60,"05/12","🛠️ Relecture du jour","Le partage d'un ticket, le calendrier et les moyennes ont été relus : une vingtaine de petits défauts sont corrigés.","",""],
@@ -4908,11 +4909,47 @@ function versFormHoraire(){ UI.horTab="semaine"; render();
 /* sur un clavier français, la rangée du haut donne & é " ' ( § è ! ç à sans la touche Majuscule : on les lit comme 1 à 0 */
 function chiffresAzerty(v){ const T={"&":"1","é":"2",'"':"3","'":"4","(":"5","§":"6","è":"7","!":"8","ç":"9","à":"0"}; return String(v||"").replace(/[&é"'(§è!çà]/g,c=>T[c]); }
 /* une date tapée : 22 · 22/11 · 22/11/26 · 22/11/2026 · 2211 (le mois et l'année qui manquent sont ceux d'aujourd'hui) ; déjà en AAAA-MM-JJ : gardée */
-function dateNorm(v){ v=chiffresAzerty(v).trim(); if(/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+/* le mois en toutes lettres : « 6 décembre », « 6 déc 2026 », « 1er janv. » (lu AVANT chiffresAzerty, qui prendrait le é pour un 2) */
+function dateMoisLettres(v){ const m=String(v||"").trim().toLowerCase().match(/^(\S{1,2}?)(?:er)?\s+([a-zéèûôç]{3,})\.?(?:\s+(\S{2,4}))?$/); if(!m) return "";
+  const nom=m[2].normalize("NFD").replace(/[\u0300-\u036f]/g,""), i=["jan","fev","mar","avr","mai","juin","juil","aou","sep","oct","nov","dec"].findIndex(x=>nom.startsWith(x));
+  const j=chiffresAzerty(m[1]), a=m[3]?chiffresAzerty(m[3]):""; if(i<0||!/^\d{1,2}$/.test(j)||!/^(\d{2}|\d{4})?$/.test(a)) return "";
+  return j+"/"+(i+1)+(a?"/"+a:""); }
+function dateNorm(v){ v=chiffresAzerty(dateMoisLettres(v)||v).trim(); if(/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
   const m=v.match(/^(\d{1,2})(?:[\/.\-\s]+(\d{1,2})(?:[\/.\-\s]+(\d{2}|\d{4}))?)?$/)||v.match(/^(\d{2})(\d{2})(\d{2}|\d{4})?$/);
   if(!m) return ""; const t=todayISO(), j=+m[1], mo=m[2]?+m[2]:+t.slice(5,7), a=m[3]?(m[3].length===2?2000+ +m[3]:+m[3]):+t.slice(0,4);
   const d=new Date(a,mo-1,j); if(d.getFullYear()!==a||d.getMonth()!==mo-1||d.getDate()!==j) return "";
   return a+"-"+String(mo).padStart(2,"0")+"-"+String(j).padStart(2,"0"); }
+/* ⌨️ Dates au clavier (ordinateur) : sur un appareil sans écran tactile, chaque champ <input type="date"> est doublé d'un champ
+   texte où la date se tape (6 · 6/12 · 6/12/26 · 0612 · 6 décembre 2026) ; ↑ et ↓ changent d'un jour. Le champ d'origine reste
+   dans la page, caché, avec son id et son onchange : tout le code qui lit ou écrit sa valeur (AAAA-MM-JJ) marche sans rien changer.
+   Sur téléphone, rien ne change : le sélecteur du système. Un observateur s'occupe des champs à mesure que les pages s'affichent. */
+function dateClavier(d){ if(d.dataset.clv) return; d.dataset.clv="1";
+  const V=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value"), lire=()=>V.get.call(d), t=document.createElement("input");
+  const lab=d.closest(".field")&&d.closest(".field").querySelector("label");
+  t.type="text"; t.autocomplete="off"; t.placeholder="ex : 6/12"; t.value=frDate(lire()); t.dataset.dateDe=d.id||"";
+  t.title=d.title||"Tape la date : 6, 6/12, 6/12/26 ou 6 décembre · ↑ ↓ pour changer de jour"; t.setAttribute("aria-label",(lab?lab.textContent.trim():d.title||"Date")+" (jour/mois/année)");
+  let depart=lire();
+  const faux=on=>{ t.style.borderColor=on?"var(--neg)":""; if(on) t.setAttribute("aria-invalid","true"); else t.removeAttribute("aria-invalid"); };
+  const lu=()=>t.value.trim()?dateNorm(t.value):"";
+  const valider=()=>{ const vide=!t.value.trim(), iso=lu();   /* à la sortie du champ, ou sur Entrée */
+    if(!vide&&!iso){ toast("Date non comprise : tape par exemple 6/12 ou 6 décembre"); V.set.call(d,depart); t.value=frDate(depart); faux(false); return false; }
+    V.set.call(d,iso); t.value=frDate(iso); faux(false);
+    if(iso!==depart){ depart=iso; d.dispatchEvent(new Event("change",{bubbles:true})); } return true; };
+  t.addEventListener("focus",()=>{ depart=lire(); });
+  t.addEventListener("input",()=>{ const vide=!t.value.trim(), iso=lu(); if(vide||iso){ V.set.call(d,iso); faux(false); } else faux(true); });   /* le champ caché suit la frappe : un brouillon ou « Enregistrer » lit la bonne date */
+  t.addEventListener("blur",valider);   /* « blur » et pas « change » : ↑ ↓ changent la date sans que le navigateur le compte comme une frappe */
+  t.addEventListener("keydown",e=>{
+    if(e.key==="ArrowUp"||e.key==="ArrowDown"){ const iso=lu()||lire()||todayISO(); e.preventDefault(); t.value=frDate(addDays(iso,e.key==="ArrowUp"?1:-1)); V.set.call(d,dateNorm(t.value)); faux(false); }
+    else if(e.key==="Enter"&&!valider()){ e.preventDefault(); e.stopPropagation(); } });
+  /* une valeur posée par le code (ex : « en combien de mois ») se voit aussi dans le champ tapé */
+  Object.defineProperty(d,"value",{configurable:true,get:lire,set(v){ V.set.call(d,v); if(document.activeElement!==t){ t.value=frDate(lire()); faux(false); } }});
+  d.style.display="none"; d.tabIndex=-1; d.setAttribute("aria-hidden","true"); d.parentNode.insertBefore(t,d); }
+function datesClavier(racine){ if(navigator.maxTouchPoints>0||!racine||!racine.querySelectorAll) return;
+  if(racine.matches&&racine.matches('input[type="date"]')) dateClavier(racine);
+  racine.querySelectorAll('input[type="date"]').forEach(dateClavier); }
+if(!(navigator.maxTouchPoints>0)&&window.MutationObserver){
+  new MutationObserver(L=>L.forEach(m=>m.addedNodes.forEach(n=>{ if(n.nodeType===1) datesClavier(n); }))).observe(document.documentElement,{childList:true,subtree:true});
+  datesClavier(document.documentElement); }
 function heureNorm(v){ const m=chiffresAzerty(v).trim().toLowerCase().match(/^(\d{1,2})\s*(?:[h:.,\s]\s*(\d{1,2})?|(\d{2}))?$/);
   if(!m) return ""; const h=+m[1], mn=+(m[2]||m[3]||0); if(h>23||mn>59) return "";
   return String(h).padStart(2,"0")+":"+String(mn).padStart(2,"0"); }
