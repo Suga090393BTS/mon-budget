@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v68 · 07/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v69 · 07/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -871,6 +871,15 @@ function frDate(iso){ if(!iso) return ""; const p=iso.split("-"); return p.lengt
 function monthOf(iso){ return iso&&iso.includes("-")? parseInt(iso.split("-")[1],10)-1 : null; }
 function eur(n){ return (Math.round(n*100)/100).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})+" €"; }
 function r2(x){ return Math.round(x*100)/100; }   /* arrondi au centime */
+/* ✍️ Un montant tapé librement : « 12,50 », « 12.50 », « 1 234,56 », « 12 € », et même un petit calcul « 12,50+3,20 » ou « 50-12 ».
+   Rend NaN si ce n'est pas un montant (comme parseFloat sur du texte). montantCalcule() remplace le calcul par son résultat
+   quand on quitte le champ. */
+function lireMontant(txt){ const x=String(txt==null?"":txt).replace(/[\s\u00a0\u202f€]/g,"").replace(/−/g,"-"); if(!x) return NaN;
+  const T=x.match(/[+-]?[^+-]+/g); if(!T||T.join("")!==x) return NaN; let s=0;
+  for(const t of T){ let v=t.replace(/^[+-]/,""); if(v.includes(",")) v=v.replace(/\./g,"").replace(",","."); if(!/^(\d+\.?\d*|\.\d+)$/.test(v)) return NaN; s+=(t[0]==="-"?-1:1)*parseFloat(v); }
+  return r2(s); }
+function montantCalcule(el){ if(!el||!/[+\-−]/.test(String(el.value).trim().slice(1))) return; const v=lireMontant(el.value);
+  if(!isNaN(v)&&v>0){ el.value=String(v).replace(".",","); el.dispatchEvent(new Event("input",{bubbles:true})); } }
 function eur0(n){ return eur(n); } /* centimes exacts partout — aucun arrondi d'affichage */
 function uid(){ return "t"+Date.now()+Math.random().toString(36).slice(2,6); }
 function todayISO(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
@@ -1061,7 +1070,7 @@ function nivSelect(i, sub, val, herite){
 function subPlafond(c, s){ return Math.round((+((c&&c.subsBudget)||{})[s]||0)*100)/100; }
 function subsRepartis(c){ return Math.round((c.subs||[]).reduce((a,s)=>a+subPlafond(c,s),0)*100)/100; }
 function setSubBudget(i, s, v){ const c=DB.categories[i]; if(!c||!s) return; c.subsBudget=c.subsBudget||{};
-  const n=Math.max(0,parseFloat(String(v).replace(",","."))||0), avant=subPlafond(c,s);
+  const n=Math.max(0,lireMontant(v)||0), avant=subPlafond(c,s);
   if(n>0) c.subsBudget[s]=Math.round(n*100)/100; else delete c.subsBudget[s];
   /* les sous-catégories ne tiennent plus dans l'enveloppe : elle s'agrandit (jamais si elle n'a pas de limite, ni quand on baisse) */
   const rep=subsRepartis(c), monte=catPlafond(c)>0&&n>avant&&rep>catPlafond(c)+0.005;
@@ -1182,7 +1191,7 @@ const Vigie = {
     const det=depNettes(tx), over=[],risk=[];
     const chk=(lbl,v,b,seuil)=>{ if(b>0){ const r=v/b; if(r>1)over.push([lbl,v,b,r]); else if(r>=(seuil||.8))risk.push([lbl,v,b,r]); } }, cumV=depCumul(anVu(),refMonth);
     DB.categories.filter(c=>genreDe(c)==="depense").forEach(c=>{ const d=det[c.name]; if(!d) return;
-      if(catAnnee(c)) chk(c.name+" (sur l'année)",(cumV[c.name]||{tot:0}).tot,catPlafond(c)*12,SEUIL_AN); else chk(c.name,d.tot,catPlafond(c));
+      if(catAnnee(c)) chk(c.name+" (sur l'année)",(cumV[c.name]||{tot:0}).tot,catPlafond(c)*12,SEUIL_AN); else chk(c.name,d.tot,catLimite(c,anVu(),refMonth));
       (c.subs||[]).forEach(s=>chk(c.name+" / "+s,d.subs[s]||0,subPlafond(c,s))); });
     over.sort((a,b)=>b[3]-a[3]); risk.sort((a,b)=>b[3]-a[3]);
     over.slice(0,5).forEach(o=>out.push({em:"🚨",txt:`Budget <b>${escH(o[0])}</b> dépassé : ${eur(o[1])} pour ${eur(o[2])} prévus (<b class="neg">+${Math.round((o[3]-1)*100)}%</b>).`}));
@@ -1246,7 +1255,7 @@ const Analyste={
     const cumA=annee?null:depCumul(anVu(),m);
     const depasse=Object.keys(det).map(cn=>{ const c=catObj(cn);
         if(catAnnee(c)){ const lim=catPlafond(c)*12, v=annee?det[cn].tot:(cumA[cn]||{tot:0}).tot; return {cat:cn,v,lim,plus:Math.min(v-lim,det[cn].tot),an:true}; }   /* 📅 sur l'année ; « de trop » = au plus ce qui est sorti sur la période */
-        const lim=c?catPlafond(c)*nb:0; return {cat:cn,v:det[cn].tot,lim,plus:det[cn].tot-lim}; })
+        const lim=c?(annee?catPlafond(c)*nb:catLimite(c,anVu(),m)):0; return {cat:cn,v:det[cn].tot,lim,plus:det[cn].tot-lim}; })
       .filter(x=>x.lim>0&&x.plus>0.005).sort((a,b)=>b.plus-a.plus);
     const subDepasse=lignes.filter(l=>l.lim>0&&l.v>l.lim+0.005).map(l=>Object.assign({plus:l.v-l.lim},l)).sort((a,b)=>b.plus-a.plus);
     const sansLimite=Object.keys(det).filter(cn=>{ const c=catObj(cn); return !(c&&catPlafond(c)>0); }).map(cn=>({cat:cn,v:det[cn].tot})).sort((a,b)=>b.v-a.v);
@@ -1324,7 +1333,7 @@ const Coach={
     if(paye>0&&fl.rev<paye-0.005&&!encours) causes.push({em:"💶",v:paye-fl.rev,txt:`Ta paye a été plus basse que prévu : <b>${eur(fl.rev)}</b> au lieu de ${eur(paye)}, soit <b class="neg">${eur(paye-fl.rev)}</b> de moins.`});
     if(encours&&paye>0&&fl.rev<0.005) causes.push({em:"💶",v:0,txt:"Ta paye de ce mois n'est pas encore enregistrée : le coach jugera vraiment à la fin du mois."});
     if(repris>0.005) causes.push({em:"🐷",v:repris,txt:`Tu as repris <b class="neg">${eur(repris)}</b> sur ton épargne ${encours?"ce mois-ci":"ce mois-là"}.`});
-    const cumC=depCumul(anVu(),mo), deb=Object.keys(N.det).map(cn=>{ const c=catObj(cn), lim=c?catPlafond(c):0; if(catAnnee(c)) return [cn,Math.min((cumC[cn]||{tot:0}).tot-lim*12,N.det[cn].tot)]; return [cn,lim>0?N.det[cn].tot-lim:0]; }).filter(x=>x[1]>0.005).sort((a,b)=>b[1]-a[1]);
+    const cumC=depCumul(anVu(),mo), deb=Object.keys(N.det).map(cn=>{ const c=catObj(cn), lim=c?catPlafond(c):0; if(catAnnee(c)) return [cn,Math.min((cumC[cn]||{tot:0}).tot-lim*12,N.det[cn].tot)]; return [cn,lim>0?N.det[cn].tot-catLimite(c,anVu(),mo):0]; }).filter(x=>x[1]>0.005).sort((a,b)=>b[1]-a[1]);
     const debT=deb.reduce((a,x)=>a+x[1],0);
     if(debT>0.005) causes.push({em:"🎯",v:debT,txt:`Tes enveloppes ont débordé de <b class="neg">${eur(debT)}</b> : ${deb.slice(0,3).map(x=>`${escH(x[0])} <span class="neg">+${eur(x[1])}</span>`).join(", ")}.`});
     const sl=Object.keys(N.det).filter(cn=>{ const c=catObj(cn); return !(c&&catPlafond(c)>0); }).map(cn=>[cn,N.det[cn].tot]).sort((a,b)=>b[1]-a[1]), slT=sl.reduce((a,x)=>a+x[1],0);
@@ -1387,7 +1396,7 @@ function saisieCurseur(){ if(navigator.maxTouchPoints>0) return; const m=documen
 async function saveClavier(){ UI.saisieEncore=!(UI.edit&&(UI.edit.id||UI.edit.copie)); try{ await saveTx(); } finally{ UI.saisieEncore=false; } }
 function render(){
   const m=document.getElementById("main");
-  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,point:viewPoint,neuf:viewNeuf,partage:viewPartage,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
+  const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,point:viewPoint,planpaye:viewPlanPaye,neuf:viewNeuf,partage:viewPartage,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
   m.innerHTML=v();
   updateTop();
   if(UI.tab==="dash") drawBars("barsDash");
@@ -1562,7 +1571,7 @@ function viewDash(){
   /* les blocs de la page, dessinés dans l'ordre choisi (🧩 Organiser cette page) ; un bloc masqué n'est pas calculé */
   const blocs={
     prevision:()=>previsionHTML(dispo),
-    bilans:()=>pointRappelHTML()+anneePreteHTML()+bilanPretHTML(),
+    bilans:()=>planPayeRappelHTML()+pointRappelHTML()+anneePreteHTML()+bilanPretHTML(),
     sauvegarde:()=>sauvegardeRappelHTML(),
     comptes:()=>`
   <div class="card"><h2>🏦 Mes comptes <button class="btn ghost sm" style="margin-left:auto;width:auto" onclick="orgComptes()">${UI.orgComptes?"✔️ Terminé":"✏️ Organiser"}</button></h2>
@@ -1570,7 +1579,7 @@ function viewDash(){
     ${parBanque}
     ${caches.length?`<div class="muted" style="font-size:11.5px;margin-top:9px">🚫 Masqué${caches.length>1?"s":""} : ${caches.map(a=>a.emoji+" "+escH(a.name)+bqPoint(a)).join(", ")} — ✏️ Organiser pour ${caches.length>1?"les":"le"} réafficher.</div>`:""}`}
     <div class="muted" style="font-size:12px;margin-top:10px">💡 Première utilisation : recale chaque compte sur ton solde réel dans Réglages (1 clic par compte).</div>
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('point')">🗓️ Le point de la semaine</button><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('abos')">🔁 Mes abonnements</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>`,
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="go('point')">🗓️ Le point de la semaine</button><button class="btn ghost sm" onclick="go('planpaye')">💶 Le plan de paye</button><button class="btn ghost sm" onclick="go('rapport')">📋 Mon rapport mensuel</button><button class="btn ghost sm" onclick="go('annee')">📅 Mon année</button><button class="btn ghost sm" onclick="go('abos')">🔁 Mes abonnements</button><button class="btn ghost sm" onclick="go('objectifs')">🎯 Mes projets</button><button class="btn ghost sm" onclick="ouvrirDettes()">🤝 Mes dettes</button><button class="btn ghost sm" onclick="openCompteur()">🧮 Compter mes espèces</button><button class="btn ghost sm" onclick="go('reglages')">Recaler mes soldes →</button></div></div>`,
     courbe:()=>courbeHTML(dispo),
     caisse:()=>caisseRappel,
     dettes:()=>dettesResumeHTML(),
@@ -1787,7 +1796,7 @@ function viewSaisie(){
   const t=UI.type;
   const esp=espPanelHTML(e.esp);   /* détail billets/pièces, aussi à la modification (pré-rempli avec ce qui avait été saisi) */
   const common=`<div class="row2">
-      <div class="field"><label>Montant (€)</label><input id="fMontant" type="number" inputmode="decimal" step="0.01" placeholder="0,00" value="${e.montant?Math.abs(e.montant):''}" oninput="envHint()"></div>
+      <div class="field"><label>Montant (€)</label><input id="fMontant" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" title="12,50 ou 12.50 · un calcul marche aussi : 12,50+3,20" value="${e.montant?String(Math.abs(e.montant)).replace('.',','):''}" oninput="envHint()" onblur="montantCalcule(this)"></div>
       <div class="field"><label>Date</label><input id="fDate" type="date" value="${e.date||todayISO()}" onchange="envHint()"></div></div>`;
   let body;
   if(t==="tr"){
@@ -1846,7 +1855,7 @@ function setType(t){
   const cur=UI.edit||{}; const g=id=>{const el=document.getElementById(id);return el?el.value:undefined;};
   const draft={ id:cur.id, copie:cur.copie, date:g('fDate')||cur.date,
     note: g('fNote')!==undefined?g('fNote'):cur.note,
-    montant: g('fMontant')?(Math.abs(parseFloat(g('fMontant').replace(',','.')))||undefined):(cur.montant?Math.abs(cur.montant):undefined) };
+    montant: g('fMontant')?(Math.abs(lireMontant(g('fMontant')))||undefined):(cur.montant?Math.abs(cur.montant):undefined) };
   if(g('fObs')!==undefined) draft.observation=g('fObs'); else if(cur.observation) draft.observation=cur.observation;
   if(cur.dette) draft.dette=cur.dette; if(cur.periode) draft.periode=cur.periode;   /* changer de type ne détache pas l'opération de sa dette ni de sa période */
   if(g('fCat')!==undefined){ draft.categorie=g('fCat'); draft.sousCategorie=g('fSub'); draft.compte=g('fCompte'); draft.moyen=g('fMoyen'); }
@@ -1868,12 +1877,12 @@ function envEtat(cat,sub,date,montant,sansId){ const c=catObj(cat), mo=monthOf(d
   const det=depNettes(dansAnnee(y,()=>txOfMonth(mo)).filter(t=>t.id!==sansId)), d=det[cat]||{tot:0,subs:{}}, m=Math.max(0,+montant||0), out=[];
   const une=(nom,lim,fait,an)=>{ if(!(lim>0)) return; const apres=fait+m, reste=Math.round((lim-apres)*100)/100;
     out.push({nom,lim,fait,apres,reste,an:!!an,niveau:reste<-0.005?"rouge":apres/lim>=(an?SEUIL_AN:0.8)?"orange":"vert",dejaDepasse:fait>lim+0.005}); };
-  if(catAnnee(c)) une(cat+" · 📅 à l'année",catPlafond(c)*12,(depCumul(y,mo,sansId)[cat]||{tot:0}).tot,true); else une(cat,catPlafond(c),d.tot); if(sub) une(cat+" / "+sub,subPlafond(c,sub),d.subs[sub]||0);
+  if(catAnnee(c)) une(cat+" · 📅 à l'année",catPlafond(c)*12,(depCumul(y,mo,sansId)[cat]||{tot:0}).tot,true); else une(cat,catLimite(c,y,mo),d.tot); if(sub) une(cat+" / "+sub,subPlafond(c,sub),d.subs[sub]||0);
   return out; }
 function envHint(){ const h=document.getElementById("envHint"), cs=document.getElementById("fCat"); if(!h) return;
   const cache=()=>{ h.style.display="none"; h.innerHTML=""; };
   if(!cs||UI.type!=="dep") return cache();
-  const date=(document.getElementById("fDate")||{}).value||todayISO(), m=parseFloat(String((document.getElementById("fMontant")||{}).value||"").replace(",","."))||0;
+  const date=(document.getElementById("fDate")||{}).value||todayISO(), m=Math.abs(lireMontant((document.getElementById("fMontant")||{}).value))||0;
   const sub=(document.getElementById("fSub")||{}).value||"", L=envEtat(cs.value,sub==="__new__"?"":sub,date,m,UI.edit&&UI.edit.id);
   if(!L.length) return cache();
   const n=new Date(), quand=MONTHS[monthOf(date)]+(anDe(date)===n.getFullYear()?"":" "+anDe(date));
@@ -2065,7 +2074,7 @@ function applySugg(cat,sub){ let cs=document.getElementById("fCat");
   /* la puce correspondante passe en « retenue » */
   document.querySelectorAll("#sugg .apply").forEach(b=>b.classList.toggle("on",b.dataset.c===cat&&(b.dataset.s||"")===(sub||""))); }
 async function saveTx(){
-  const mont=parseFloat((document.getElementById("fMontant").value||"").replace(",","."));
+  const mont=lireMontant(document.getElementById("fMontant").value);
   if(!mont||mont<=0){ toast("Indique un montant 🙏"); return; }
   const date=document.getElementById("fDate").value;
   const eid=(UI.edit&&UI.edit.id)?UI.edit.id:null;
@@ -2655,6 +2664,22 @@ function calendrierHTML(){ const today=todayISO(), ym=UI.calMois||today.slice(0,
     ${J?"":`<div class="muted" style="font-size:11.5px;margin-top:8px">Touche un jour pour voir ce qui tombe et le solde prévu ce soir-là. <span class="neg">−</span> à payer · <span class="pos">+</span> à recevoir · ⇄ virement entre tes comptes · 💶 prochaine paye.</div>`}
     ${ym!==today.slice(0,7)?`<div style="margin-top:8px"><button type="button" class="btn ghost sm" style="width:auto;padding:7px 12px;font-size:12.5px" onclick="calMois(0)">↩︎ Revenir à ce mois-ci</button></div>`:""}
   </div>`; }
+/* 👯 Paiements prévus peut-être en double : même mois, même montant, même sens, et soit le même nom, soit le même compte à
+   3 jours près. « C'est normal » pose f.doubleOk : le groupe ne ressort que si une nouvelle échéance s'y ajoute. */
+function avDoublons(){ const L=DB.future.filter(f=>f.statut==="prévu"&&f.date).sort((a,b)=>a.date.localeCompare(b.date)), vus=new Set(), G=[];
+  const jours=(a,b)=>Math.abs(Math.round((new Date(a)-new Date(b))/864e5)), cptes=f=>f.type==="transfer"?f.from+">"+f.to:(f.compte||"");
+  const pareil=(a,b)=>a.date.slice(0,7)===b.date.slice(0,7)&&(a.type==="transfer")===(b.type==="transfer")&&Math.abs(a.montant-b.montant)<0.005
+    &&((cleLib(a.nom)&&cleLib(a.nom)===cleLib(b.nom))||(cptes(a)===cptes(b)&&jours(a.date,b.date)<=3));
+  L.forEach(f=>{ if(vus.has(f.id)) return; const g=L.filter(x=>x===f||(!vus.has(x.id)&&pareil(f,x))); if(g.length<2) return;
+    g.forEach(x=>vus.add(x.id)); if(g.some(x=>!x.doubleOk)) G.push(g); });
+  return G; }
+function avDoubleOk(ids){ String(ids).split(",").forEach(id=>{ const f=DB.future.find(x=>x.id===id); if(f) f.doubleOk=true; }); save(); render(); toast("✔️ Noté : ce ne sont pas des doublons"); }
+function avDoublonsHTML(today){ const G=avDoublons(); if(!G.length) return "";
+  return `<div class="card" style="border:1px solid var(--warn)"><h2>👯 Peut-être en double <span class="tag">${G.length}</span></h2>
+    <div class="muted" style="font-size:12.5px;margin-bottom:8px">Le même montant prévu deux fois le même mois. Si c'est une erreur, supprime celui en trop (🗑️) : sinon il est retiré deux fois de ce qu'il te reste.</div>
+    ${G.slice(0,8).map(g=>`<div style="border:1px solid var(--line);border-radius:14px;padding:4px 10px 10px;margin-bottom:10px">${g.map(f=>fitemHTML(f,today)).join("")}
+      <div style="margin-top:8px"><button class="btn ghost sm" style="width:auto" onclick="avDoubleOk('${g.map(f=>f.id).join(",")}')">✔️ C'est normal, ce sont ${g.length>2?g.length:"deux"} vrais paiements</button></div></div>`).join("")}
+    ${G.length>8?`<div class="muted" style="font-size:12px">Et ${G.length-8} de plus : ils apparaîtront quand ceux-ci seront réglés.</div>`:""}</div>`; }
 function viewPaiements(){
   const today=todayISO(), r2=x=>Math.round(x*100)/100;
   const fini=(f)=>f.statut==="payé"||f.statut==="annulé";
@@ -2689,7 +2714,7 @@ function viewPaiements(){
   const t=FNEW.type;
   /* Le bouton ➕ est tout en haut : il ouvre le formulaire au même endroit, sans avoir à descendre sous les listes. */
   const haut=UI.avForm?"":`<button class="btn" style="margin-bottom:16px" onclick="avFormOuvrir()">➕ Prévoir un paiement</button>`;
-  return `${haut}${UI.avForm?"\u0000FORM":""}${recap}${calendrierHTML()}
+  return `${haut}${UI.avForm?"\u0000FORM":""}${avDoublonsHTML(today)}${recap}${calendrierHTML()}
   <div class="card"><h2>📌 À payer <span class="tag">${aVenir.length}</span></h2>
     ${aVenir.some(f=>isSerie(f))?`<div class="muted" style="font-size:11.5px;margin-bottom:10px">🔁 Un prélèvement change de montant ? Clique le bouton <b>🔁</b> de n'importe laquelle de ses échéances : tu modifies ou supprimes <b>toutes les suivantes d'un seul coup</b>.</div>`:""}
     ${aVenir.length>5?`<div class="field" style="margin:0 0 10px"><input id="avq" autocomplete="off" placeholder="🔍 Chercher (nom, catégorie, compte, date 13/10, montant…)" value="${escH(AVQ)}" oninput="AVQ=this.value;document.getElementById('avListe').innerHTML=avListeHTML()"></div>`:""}
@@ -2704,11 +2729,11 @@ function viewPaiements(){
       <div class="field"><label>1ʳᵉ échéance (date)</label><input id="fuDate" type="date" value="${todayISO()}"></div></div>
     <div class="muted" style="font-size:11.5px;margin:-6px 0 12px">📋 Touche le champ <b>Nom</b> : la liste des noms que tu as déjà utilisés s'ouvre. Choisis-en un plutôt que de le retaper, il reprend la même catégorie et reste rangé avec les autres.</div>
     ${t==='tr'?`
-      <div class="field"><label>Montant par échéance (€)</label><input id="fuMontant" type="number" inputmode="decimal" step="0.01" placeholder="0,00"></div>
+      <div class="field"><label>Montant par échéance (€)</label><input id="fuMontant" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" onblur="montantCalcule(this)"></div>
       <div class="row2"><div class="field"><label>Du compte</label>${selBq(`<select id="fuFrom">${acctOptions('cc')}</select>`)}</div>
         <div class="field"><label>Vers le compte</label>${selBq(`<select id="fuTo">${acctOptions('assurancevie')}</select>`)}</div></div>`
     :`
-      <div class="row2"><div class="field"><label>Montant par échéance (€)</label><input id="fuMontant" type="number" inputmode="decimal" step="0.01" placeholder="0,00"></div>
+      <div class="row2"><div class="field"><label>Montant par échéance (€)</label><input id="fuMontant" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" onblur="montantCalcule(this)"></div>
         <div class="field"><label>Compte concerné</label>${selBq(`<select id="fuCompte">${acctOptions('cc')}</select>`)}</div></div>
       <div class="row2"><div class="field"><label>Catégorie</label><select id="fuCat" onchange="document.getElementById('fuSub').innerHTML=subOptions(this.value,'')">${catOptions('',t)}</select></div>
         <div class="field"><label>Sous-catégorie</label><select id="fuSub">${subOptions('','')}</select></div></div>`}
@@ -2730,7 +2755,7 @@ function viewPaiements(){
 function avFormOuvrir(){ UI.avForm=true; render(); window.scrollTo(0,0); const n=document.getElementById("fuNom"); if(n) n.focus(); }
 function addFuture(){
   const nom=libCanon(document.getElementById("fuNom").value,avenirNoms(FNEW.type));   /* un nom déjà utilisé garde la même écriture */
-  const mont=parseFloat((document.getElementById("fuMontant").value||"").replace(",","."));
+  const mont=lireMontant(document.getElementById("fuMontant").value);
   if(!nom){toast("Donne un nom au paiement");return;}
   if(!mont||mont<=0){toast("Indique un montant");return;}
   const date=document.getElementById("fuDate").value;
@@ -2772,7 +2797,7 @@ function futurePay(id,dest){ const f=DB.future.find(x=>x.id===id); if(!f)return;
 }
 async function futureEdit(id){ const f=DB.future.find(x=>x.id===id); if(!f)return;
   const v=await demanderTexte("Nouveau montant (€) pour « "+f.nom+" » :", String(Math.abs(f.montant)).replace(".",","),{mode:"decimal",oui:"Enregistrer"}); if(v===null)return;
-  const m=parseFloat(String(v).replace(",",".")); if(!m||m<=0){toast("Montant invalide");return;}
+  const m=lireMontant(v); if(!m||m<=0){toast("Montant invalide");return;}
   f.montant=(f.montant<0?-1:1)*Math.abs(m); save(); render(); toast("Montant mis à jour ✅");
 }
 /* ↩️ : une échéance rangée par erreur dans l'historique revient dans « À payer » */
@@ -2800,7 +2825,7 @@ async function serieMontant(id){
   const cible=serieSuivantes(f); if(!cible.length){ toast("Aucune échéance à venir"); return; }
   const v=await demanderTexte(`Nouveau montant (€) pour « ${f.nom} »\nAppliqué aux ${cible.length} échéances à venir.`, String(Math.abs(f.montant)).replace(".",","),{mode:"decimal",oui:"Enregistrer"});
   if(v===null)return;
-  const m=parseFloat(String(v).replace(",",".")); if(!m||m<=0){toast("Montant invalide");return;}
+  const m=lireMontant(v); if(!m||m<=0){toast("Montant invalide");return;}
   cible.forEach(x=>{ x.montant=(x.montant<0?-1:1)*Math.abs(m); });
   UI.serieOpen=null; save(); render(); toast(cible.length+" échéance(s) à "+eur(Math.abs(m))+" ✅");
 }
@@ -3390,7 +3415,7 @@ function espPanelHTML(pre){   /* pre = détail déjà saisi (modification d'une 
 }
 /* « Je ne sais plus » : on enregistre sans détail et on passe tout de suite au recomptage du compte espèces */
 function espOublie(){
-  const m=parseFloat((document.getElementById("fMontant")||{value:""}).value.replace(",","."));
+  const m=lireMontant((document.getElementById("fMontant")||{value:""}).value);
   if(!m||m<=0){ toast("Indique d'abord le montant 🙏"); return; }
   document.querySelectorAll('#main input[data-esp]').forEach(i=>i.value="");
   UI.espRecompter=true; saveTx();
@@ -3435,7 +3460,7 @@ function espCalc(silent){   /* silent = n'affiche que le total, sans toucher au 
   document.querySelectorAll('#main input[data-esp]').forEach(i=>{ tot+=(parseFloat(i.dataset.esp)||0)*(parseInt(i.value)||0); });
   tot=Math.round(tot*100)/100;
   const el=document.getElementById("espTotal"); if(el) el.textContent=eur(tot);
-  const m=document.getElementById("fMontant"); if(m&&tot>0&&!silent) m.value=tot;   /* le montant suit le détail */
+  const m=document.getElementById("fMontant"); if(m&&tot>0&&!silent) m.value=String(r2(tot)).replace(".",",");   /* le montant suit le détail */
 }
 function readEsp(){
   const wrap=document.getElementById("espWrap"); if(!wrap||wrap.style.display==="none") return null;
@@ -3515,7 +3540,7 @@ function payeCle(m){ const y=anVu(); return y===AN0?m:y+"-"+m; }
 function payeDuMois(m){ const p=DB.payes||{}, k=payeCle(m); return p[k]!=null ? p[k] : (DB.aDepenser||0); }
 function setPayeDuMois(m,v){
   DB.payes=DB.payes||{}; const k=payeCle(m);
-  DB.payes[k]=Math.max(0,parseFloat(String(v).replace(",","."))||0);
+  DB.payes[k]=Math.max(0,lireMontant(v)||0);
   if(!DB.aDepenser) DB.aDepenser=DB.payes[k];                        /* la première saisie devient la paye habituelle */
   save(); render();
 }
@@ -3536,7 +3561,19 @@ function catPlafond(c){ return Math.round((+c.budget||0)*100)/100; }
 const SEUIL_AN=.9;
 function catAnnee(c){ return !!(c&&c.annee&&catPlafond(c)>0); }
 function depCumul(y,m,sansId){ return depNettes(DB.transactions.filter(t=>anDe(t.date)===y&&(m==="all"||monthOf(t.date)<=m)&&t.id!==sansId)); }
-function setCatAnnee(i,on){ const c=DB.categories[i]; if(!c) return; if(on) c.annee=true; else delete c.annee; save(); render();
+/* ↪️ Enveloppe « avec report » (c.report = "AAAA-MM", le mois où la case a été cochée) : ce qui reste à la fin d'un mois s'ajoute
+   à la limite du mois suivant, et un dépassement s'en retire. Le report se cumule depuis c.report : limite du mois =
+   limite × (mois écoulés depuis c.report, celui-ci compris) − dépensé depuis c.report jusqu'au mois d'avant.
+   La limite reste saisie en €/mois et compte telle quelle dans « à dépenser ». Jamais avec 📅 à l'année (l'une décoche l'autre).
+   catLimite() = la limite d'un mois précis, report compris : c'est elle que lisent les alertes, pas catPlafond(). */
+function catReport(c){ return !!(c&&c.report&&!c.annee&&catPlafond(c)>0); }
+function reportDe(c,y,m){ if(!catReport(c)) return 0; const a=String(c.report).split("-").map(Number), n=(y-a[0])*12+(m-(a[1]-1)); if(!(n>0)) return 0;
+  const fin=y+"-"+String(m+1).padStart(2,"0"), dep=(depNettes(DB.transactions.filter(t=>{ const k=(t.date||"").slice(0,7); return k>=c.report&&k<fin; }))[c.name]||{tot:0}).tot;
+  return r2(catPlafond(c)*n-dep); }
+function catLimite(c,y,m){ const b=catPlafond(c); return catReport(c)?Math.max(0.01,r2(b+reportDe(c,y,m))):b; }   /* 0,01 € au moins : une enveloppe vidée par le report reste surveillée */
+function setCatReport(i,on,ym){ const c=DB.categories[i]; if(!c) return; if(on){ c.report=ym; delete c.annee; } else delete c.report; save(); render();
+  toast(on?"↪️ « "+c.name+" » : ce qui reste (ou dépasse) passe maintenant sur le mois suivant":"« "+c.name+" » repart de sa limite chaque mois"); }
+function setCatAnnee(i,on){ const c=DB.categories[i]; if(!c) return; if(on){ c.annee=true; delete c.report; } else delete c.annee; save(); render();
   toast(on?"📅 « "+c.name+" » se juge maintenant sur l'année : "+eur(catPlafond(c)*12)+" depuis janvier":"« "+c.name+" » se juge de nouveau mois par mois"); }
 function aDepenserCardHTML(totPlaf,m,nbMois){
   const annee=(m==="all");
@@ -3693,6 +3730,7 @@ function viewEnveloppes(m){
       <span style="display:inline-flex;align-items:center;gap:3px">€/mois <input type="number" min="0" step="5" placeholder="0" value="${x.c.budget||""}" onchange="setCatBudget(${x.i},this.value)" style="width:64px;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);text-align:right"></span>
       ${x.c.budget>0?`<button class="btn ghost sm" style="width:auto;padding:3px 8px;font-size:10.5px" title="J'ai tapé un prix à l'année ? Clique pour le diviser par 12 et le passer en mensuel" onclick="convertAn(${x.i})">c'était par an ÷12</button>`:""}
       ${x.c.budget>0?`<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer" title="Pour ce qui ne tombe pas chaque mois : l'enveloppe est jugée sur l'année, pas mois par mois"><input type="checkbox" ${x.c.annee?"checked":""} onchange="setCatAnnee(${x.i},this.checked)" style="width:auto;margin:0"> 📅 à l'année</label>`:""}
+      ${x.c.budget>0?`<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer" title="Ce qui reste à la fin du mois s'ajoute à la limite du mois suivant ; un dépassement s'en retire"><input type="checkbox" ${catReport(x.c)?"checked":""} onchange="setCatReport(${x.i},this.checked,'${anVu()}-${String((annee?moisRef():m)+1).padStart(2,"0")}')" style="width:auto;margin:0"> ↪️ report</label>`:""}
       ${nivSelect(x.i,"",niveauCat(x.c))}
     </div>`;
   const subLigne=(x,s,v)=>{ const c=x.c, enListe=!!s&&(c.subs||[]).indexOf(s)>=0, lim=enListe?subPlafond(c,s)*nbMois:0, r=lim?v/lim:0,
@@ -3710,13 +3748,13 @@ function viewEnveloppes(m){
     return pli("env:"+c.name,`<span class="tot"><span style="font-size:12.5px">📂 <b>Sous-catégories</b> <span class="muted">(${noms.filter(Boolean).length})</span></span><span class="muted" style="font-size:11.5px">${rep>0?`<span class="${trop?"neg":""}">réparti ${eur(rep)}${plaf>0?" / "+eur(plaf):""}</span>`:"touche pour le détail"}</span></span>`,
       `<div class="muted" style="font-size:11px;margin:6px 0 2px">Une limite par sous-catégorie, si tu veux : elle se range dans celle de l'enveloppe.${trop?` <b class="neg">Tes sous-catégories font plus que l'enveloppe : monte sa limite.</b>`:""} Touche une sous-catégorie pour le détail, nom par nom.</div>`
       +noms.map(s=>subLigne(x,s,d.subs[s]||0)).join(""),"sous"); };
-  const row=x=>{ const an=catAnnee(x.c), moisNet=Math.max(0,x.sMois), net=an&&!annee?r2((cum[x.c.name]||{tot:0}).tot):moisNet, plaf=an?r2(catPlafond(x.c)*12):x.plaf;
+  const row=x=>{ const an=catAnnee(x.c), moisNet=Math.max(0,x.sMois), net=an&&!annee?r2((cum[x.c.name]||{tot:0}).tot):moisNet, rp=!annee&&catReport(x.c)?reportDe(x.c,anVu(),m):0, plaf=an?r2(catPlafond(x.c)*12):!annee&&catReport(x.c)?catLimite(x.c,anVu(),m):x.plaf;
     const has=plaf>0, r=has?net/plaf:0, pct=Math.min(r*100,100), col=r>1?"var(--neg)":r>=(an?SEUIL_AN:.8)?"var(--warn)":"var(--pos)", reste=plaf-net;
-    return `<div class="bbar"><div class="top"><span>${escH(x.c.emoji)} <b>${escH(x.c.name)}</b> ${nivEmo(niveauCat(x.c))}${an?' <span class="etq">📅 à l\'année</span>':""}</span>
+    return `<div class="bbar"><div class="top"><span>${escH(x.c.emoji)} <b>${escH(x.c.name)}</b> ${nivEmo(niveauCat(x.c))}${an?' <span class="etq">📅 à l\'année</span>':""}${catReport(x.c)?' <span class="etq">↪️ report</span>':""}</span>
       <span style="color:${has?col:'var(--muted)'}">${has?`${eur0(net)} <span class="muted">/ ${eur0(plaf)}</span>`:`${eur0(net)} <span class="muted">dépensés</span>`}</span></div>
       ${has?`<div class="track"><div class="fill" style="width:${pct}%;background:${col}"></div></div>`:""}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:5px;flex-wrap:wrap;gap:6px">
-        ${has?`<span class="muted" style="font-size:11.5px">${an?"depuis janvier · ":""}${reste>=0?`reste <b class="pos">${eur0(reste)}</b>${an?" jusqu'à fin décembre":""}`:`dépassé de <b class="neg">${eur0(-reste)}</b>`}${an&&!annee?` · ${MONTHS[m]} : <b>${eur0(moisNet)}</b>`:""}</span>`:`<span class="muted" style="font-size:11.5px">pas encore de limite</span>`}
+        ${has?`<span class="muted" style="font-size:11.5px">${an?"depuis janvier · ":""}${reste>=0?`reste <b class="pos">${eur0(reste)}</b>${an?" jusqu'à fin décembre":""}`:`dépassé de <b class="neg">${eur0(-reste)}</b>`}${an&&!annee?` · ${MONTHS[m]} : <b>${eur0(moisNet)}</b>`:""}${Math.abs(rp)>0.005?` · ↪️ report des mois d'avant : <b class="${rp>0?"pos":"neg"}">${rp>0?"+":"−"}${eur0(Math.abs(rp))}</b>`:""}</span>`:`<span class="muted" style="font-size:11.5px">pas encore de limite</span>`}
         ${inputs(x)}
       </div>${x.remb>0.005?`<div class="muted" style="font-size:11px;margin-top:3px">↩️ ${eur0(x.dep)} payés − <b class="pos">${eur0(x.remb)}</b> remboursés${x.sMois<-0.005?` <span>(le reste rembourse une dépense d'un autre mois)</span>`:""}</div>`:""}
       ${subsHTML(x)}</div>`;};
@@ -3729,7 +3767,7 @@ function viewEnveloppes(m){
   <div class="card"><h2>Mes enveloppes — ${annee?"toute l'année":MONTHS[m]}</h2>
     <div class="muted" style="font-size:12px;margin-bottom:10px">${annee
       ? `Tes dépenses <b>cumulées</b> sur l'année, comparées à tes limites mensuelles multipliées par les <b>${nbMois} mois</b> que tu as saisis.`
-      : `Mets une limite <b>par mois</b> pour chaque catégorie. Un abonnement à l'année ? Tape son prix dans la case, puis clique <b>« c'était par an ÷12 »</b> : l'app le passe en mensuel. Une dépense qui ne tombe pas chaque mois (fêtes, entretien) ? Coche <b>📅 à l'année</b> : l'enveloppe est jugée sur 12 mois, depuis janvier.`}
+      : `Mets une limite <b>par mois</b> pour chaque catégorie. Un abonnement à l'année ? Tape son prix dans la case, puis clique <b>« c'était par an ÷12 »</b> : l'app le passe en mensuel. Une dépense qui ne tombe pas chaque mois (fêtes, entretien) ? Coche <b>📅 à l'année</b> : l'enveloppe est jugée sur 12 mois, depuis janvier. Tu veux garder ce que tu n'as pas dépensé ? Coche <b>↪️ report</b> : le reste du mois s'ajoute au mois suivant, un dépassement s'en retire.`}
       Touche <b>📂 Sous-catégories</b> pour leur donner une limite et voir le détail, nom par nom.
       <button class="btn ghost sm" style="display:inline;width:auto;padding:3px 8px" onclick="proposerPlafonds()">💡 propose-moi des montants</button></div>
     ${cats.map(row).join("")}</div>`;
@@ -3873,7 +3911,7 @@ function projetsHTML(cs){
     ${bilan}${rows||`<div class="muted" style="font-size:12.5px;padding:6px 0">Aucun projet pour l'instant.</div>`}
     <button class="btn ghost sm" style="margin-top:10px" onclick="ouvrirProjets()">${list.length?"✏️ Gérer mes projets →":"➕ Créer un projet →"}</button></div>`; }
 function dateDans(n){ const d=new Date(); d.setDate(1); d.setMonth(d.getMonth()+n); return frDate(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-01"); }
-function setCatBudget(i,v){ const c=DB.categories[i]; if(!c)return; c.budget=Math.max(0,parseFloat(String(v).replace(",","."))||0); save(); render();
+function setCatBudget(i,v){ const c=DB.categories[i]; if(!c)return; c.budget=Math.max(0,lireMontant(v)||0); save(); render();
   const rep=subsRepartis(c); if(rep>c.budget+0.005) toast("⚠️ Ses sous-catégories font déjà "+eur(rep)+"/mois, plus que la limite de « "+c.name+" »"); }
 function convertAn(i){ const c=DB.categories[i]; if(!c)return; const v=+c.budget||0; if(v<=0){ toast("Tape d'abord le prix à l'année dans la case"); return; }
   c.budget=Math.round(v/12*100)/100; save(); render(); toast("Converti : "+eur(v)+"/an → "+eur(c.budget)+"/mois ✅"); }
@@ -3940,7 +3978,7 @@ function epargneCardHTML(m,nbMois){
 }
 function payeAddLine(){ DB.paye.lines.push({id:uid(),acct:"",mode:"eur",val:0}); save(); render(); }
 function payeSet(id,f,v){ const l=DB.paye.lines.find(x=>x.id===id); if(!l)return;
-  if(f==="val") l.val=Math.max(0,parseFloat(String(v).replace(",","."))||0);
+  if(f==="val") l.val=Math.max(0,lireMontant(v)||0);
   else l[f]=v; save(); render(); }
 function payeDel(id){ DB.paye.lines=DB.paye.lines.filter(x=>x.id!==id); save(); render(); }
 function payeTransfer(id){ const l=DB.paye.lines.find(x=>x.id===id); if(!l||!l.acct)return;
@@ -3990,7 +4028,7 @@ function saveObjectif(){ const nom=document.getElementById("oNom").value.trim();
   const obj={id:eid||uid(),nom,emoji:document.getElementById("oEmoji").value.trim()||"🎯",cible,actuel:parseFloat(document.getElementById("oActuel").value)||0,echeance:document.getElementById("oEcheance").value||"",createdAt:eid?(UI.objEdit.createdAt||todayISO()):todayISO()};
   if(eid){const i=DB.objectifs.findIndex(x=>x.id===eid); if(i>=0)DB.objectifs[i]=obj;} else DB.objectifs.push(obj);
   UI.objEdit=null; save(); toast("Projet enregistré ✅"); render(); }
-async function objAdd(id){ const o=(DB.objectifs||[]).find(x=>x.id===id); if(!o)return; const v=await demanderTexte("Montant à ajouter à « "+o.nom+" » (€) :","",{mode:"decimal",oui:"Ajouter"}); if(v==null)return; const n=parseFloat(String(v).replace(",",".")); if(isNaN(n)){toast("Montant invalide");return;} o.actuel=Math.max(0,(o.actuel||0)+n); save(); toast(eur0(n)+" ajoutés"); render(); }
+async function objAdd(id){ const o=(DB.objectifs||[]).find(x=>x.id===id); if(!o)return; const v=await demanderTexte("Montant à ajouter à « "+o.nom+" » (€) :","",{mode:"decimal",oui:"Ajouter"}); if(v==null)return; const n=lireMontant(v); if(isNaN(n)){toast("Montant invalide");return;} o.actuel=Math.max(0,(o.actuel||0)+n); save(); toast(eur0(n)+" ajoutés"); render(); }
 function objEdit(id){ UI.objEdit=(DB.objectifs||[]).find(x=>x.id===id); render(); window.scrollTo(0,0); }
 function delObjectif(id){ const i=(DB.objectifs||[]).findIndex(x=>x.id===id); if(i<0)return;
   const copie=DB.objectifs[i]; DB.objectifs.splice(i,1); save(); render();
@@ -4101,17 +4139,17 @@ function ouPartMonArgentHTML(m){
 /* ---------- Bilan : le mois comparé à celui d'avant (rapport mensuel) ---------- */
 function ecartHTML(d,plusCestBien){ if(Math.abs(d)<0.005) return `<span class="muted">=</span>`;
   const bien=plusCestBien?d>0:d<0; return `<b style="color:var(--${bien?"pos":"neg"})">${d>0?"+":"−"}${eur(Math.abs(d))}</b>`; }
-function bilanCompareHTML(m){ if(!(m>=0)) return "";
-  const pm=m>0?m-1:11, py=m>0?anVu():anVu()-1;   /* janvier se compare au décembre de l'année d'avant */
+function bilanCompareHTML(m,an){ if(!(m>=0)) return "";   /* an = vrai : le même mois, un an plus tôt (rien tant que cette année-là n'a pas d'opérations ce mois-là) */
+  const pm=an?m:m>0?m-1:11, py=an||m===0?anVu()-1:anVu();   /* janvier se compare au décembre de l'année d'avant */
   const ta=txOfMonth(m), tb=dansAnnee(py,()=>txOfMonth(pm)); if(!ta.length||!tb.length) return "";
-  const a=flowOf(m), b=dansAnnee(py,()=>flowOf(pm)), da=depNettes(ta), db=depNettes(tb), avant=MONTHS[pm]+(m>0?"":" "+py);
+  const a=flowOf(m), b=dansAnnee(py,()=>flowOf(pm)), da=depNettes(ta), db=depNettes(tb), avant=MONTHS[pm]+(m>0&&!an?"":" "+py);
   const l=(nom,va,vb,bien)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)">
     <span>${nom}<div class="muted" style="font-size:11.5px">${avant} : ${eur(vb)}</div></span>
     <span style="text-align:right;white-space:nowrap"><b>${eur(va)}</b><div style="font-size:12px">${ecartHTML(va-vb,bien)}</div></span></div>`;
   const cats=[...new Set([...Object.keys(da),...Object.keys(db)])].map(c=>{ const va=(da[c]||{tot:0}).tot, vb=(db[c]||{tot:0}).tot; return {c,va,vb,d:va-vb}; })
     .filter(x=>Math.abs(x.d)>=1).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)).slice(0,6);
   const enCours=estMoisCourant(m);
-  return `<div class="card"><h2>📅 Par rapport à ${avant}</h2>
+  return `<div class="card"><h2>${an?"📆 Le même mois l'an dernier":"📅 Par rapport à "+avant}</h2>
     ${enCours?`<div class="muted" style="font-size:12px;margin-bottom:4px">⏳ ${moisMaj(m)} n'est pas fini : la comparaison sera juste à la fin du mois.</div>`:""}
     ${l("💼 Revenus",a.rev,b.rev,true)}${l("💸 Dépenses",a.dep,b.dep,false)}${l("🐷 Mis de côté",a.epargne,b.epargne,true)}${l("✅ Reste disponible",a.dispo,b.dispo,true)}
     ${cats.length?`<div style="font-weight:800;margin:14px 0 2px">Ce qui a le plus changé</div>
@@ -4209,11 +4247,58 @@ function hebdoEtat(){ const today=todayISO(), du=addDays(today,-(POINT_JOURS-1))
   /* les enveloppes du mois en cours (le vrai mois, pas la période choisie sur le tableau de bord) : à 80 % ou plus */
   const ym=today.slice(0,7), dm=depNettes(DB.transactions.filter(t=>(t.date||"").slice(0,7)===ym)), env=[]; let nbLim=0;
   const p=today.split("-").map(Number), da=depCumul(p[0],p[1]-1);
-  DB.categories.filter(c=>c.active&&genreDe(c)==="depense").forEach(c=>{ const an=catAnnee(c), lim=r2(catPlafond(c)*(an?12:1)); if(!(lim>0)) return; nbLim++;
+  DB.categories.filter(c=>c.active&&genreDe(c)==="depense").forEach(c=>{ const an=catAnnee(c), lim=an?r2(catPlafond(c)*12):catPlafond(c)>0?catLimite(c,p[0],p[1]-1):0; if(!(lim>0)) return; nbLim++;
     const v=r2(((an?da:dm)[c.name]||{tot:0}).tot), r=v/lim; if(r>=(an?SEUIL_AN:.8)) env.push({c:c.name,emoji:c.emoji||"",v,lim,r,an}); });
   env.sort((a,b)=>b.r-a.r);
   const finMois=new Date(p[0],p[1],0).getDate()-p[2];
-  return {today,du,tot,avant,nb:deps.length,cats,gros,rev,env,nbLim,finMois,mois:p[1]-1,retard:overdue(),venir:upcoming(POINT_JOURS),verif:verifEtat().total,der:derniereSaisie()}; }
+  return {today,du,tot,avant,nb:deps.length,cats,gros,rev,env,nbLim,finMois,mois:p[1]-1,retard:overdue(),venir:upcoming(POINT_JOURS),verif:verifEtat().total,doubles:avDoublons().length,der:derniereSaisie()}; }
+/* ---------- 💶 Le plan du jour de paye (page « planpaye ») ----------
+   Le jour où la paye arrive : ce qu'il faut mettre de côté tout de suite, et ce qui reste pour vivre jusqu'à la suivante.
+   On part du Disponible (la paye y est déjà), on retire les paiements prévus avant la prochaine paye, l'épargne du mois qui
+   reste à faire (objectif du coach, ou les virements prévus vers l'épargne s'ils font plus) et la part du mois des enveloppes
+   📅 à l'année. Le tableau de bord le propose PLAN_JOURS jours après une paye saisie, jusqu'à « C'est fait » (prefs.planPayeVu). */
+const PLAN_JOURS=4;
+function dernierePaye(){ const L=DB.transactions.filter(t=>t.montant>0&&!isTransfer(t)&&catGenre(t.categorie)==="paye"&&(t.date||"").length===10&&t.date<=todayISO());
+  const d=L.map(t=>t.date).sort().pop(); return d?{date:d,montant:r2(L.filter(t=>t.date===d).reduce((a,t)=>a+t.montant,0))}:null; }
+function planPayeEtat(){ const today=todayISO(), dispo=r2(disponible(computeBalances())), pp=prochainePaye(), paye=dernierePaye(), prevus=[]; let sorties=0, virEp=0, entrees=0;
+  DB.future.forEach(f=>{ if(f.statut!=="prévu"||!f.date||f.date>=pp.date) return;
+    if(f.type==="transfer"){ const a=isLiquid(f.from), b=isLiquid(f.to); if(a&&!b) virEp+=Math.abs(f.montant); else if(!a&&b) entrees+=Math.abs(f.montant); return; }
+    if(f.montant<0){ sorties-=f.montant; prevus.push(f); } else entrees+=f.montant; });
+  prevus.sort((a,b)=>a.date.localeCompare(b.date));
+  const n=new Date(), cible=dansAnnee(n.getFullYear(),()=>Coach.cible()), fait=dansAnnee(n.getFullYear(),()=>Coach.fait(n.getMonth()));
+  const epargne=r2(Math.max(Math.max(0,cible-fait),virEp));
+  const annee=DB.categories.filter(c=>c.active&&genreDe(c)==="depense"&&catAnnee(c)), cote=r2(annee.reduce((a,c)=>a+catPlafond(c),0));
+  const jours=Math.max(1,Math.round((new Date(pp.date)-new Date(today))/864e5)), reste=r2(dispo+entrees-sorties-epargne-cote);
+  return {today,dispo,pp,paye,prevus,sorties:r2(sorties),entrees:r2(entrees),cible,fait,epargne,annee,cote,jours,reste,parJour:Math.floor(reste/jours*100)/100,parSem:Math.floor(reste/jours*7*100)/100}; }
+function planPayeVu(){ const p=dernierePaye(); if(!DB.prefs) DB.prefs={}; DB.prefs.planPayeVu=p?p.date:todayISO(); save(); go("dash"); toast("✔️ Plan de paye fait. Je te le repropose à la prochaine paye."); }
+function planPayeRappelHTML(){ const p=dernierePaye(); if(!p||addDays(p.date,PLAN_JOURS)<todayISO()||(pref("planPayeVu")||"")>=p.date) return "";
+  return `<div class="card"><div class="insight" style="margin:0;background:transparent;border:0;padding:0;align-items:center"><div class="em">💶</div><div class="it" style="flex:1"><b>Ta paye est arrivée</b><div class="muted" style="font-size:12px">${eur(p.montant)} le ${frDate(p.date).slice(0,5)}. Une minute pour voir ce qu'il faut mettre de côté tout de suite et ce qui reste pour vivre.</div></div><button class="btn sm" style="width:auto" onclick="go('planpaye')">Voir le plan</button></div></div>`; }
+function viewPlanPaye(){ const P=planPayeEtat(), ok=P.reste>=0;
+  const l=(a,b,st)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;font-size:13px;border-bottom:1px solid var(--line);${st||""}"><span style="min-width:0">${a}</span><span style="white-space:nowrap">${b}</span></div>`;
+  const quand=P.pp.src==="mois"?`la fin du mois`:`ta prochaine paye (${P.pp.src==="estimee"?"vers le":"le"} ${frDate(P.pp.date).slice(0,5)})`;
+  const VU=8, liste=P.prevus.slice(0,VU).map(f=>l(`${frDate(f.date).slice(0,5)} · ${escH(f.nom)}${f.date<P.today?' <span class="chip retard">en retard</span>':""}`,`<b class="neg">−${eur(Math.abs(f.montant))}</b>`)).join("");
+  return `<div class="pagehead">💶 Le plan du jour de paye</div>
+  <div class="muted" style="font-size:12.5px;margin:-4px 0 12px">Ce qu'il faut mettre de côté tout de suite, et ce qui reste pour vivre jusqu'à ${quand}. Rien n'est changé tant que tu ne touches pas un bouton.</div>
+  <div class="card" style="border-left:5px solid ${ok?"var(--pos)":"var(--neg)"}"><h2>🧮 Le calcul <span class="tag">${P.jours} jour${P.jours>1?"s":""}</span></h2>
+    ${l(`Disponible aujourd'hui${P.paye?` <span class="muted" style="font-size:11.5px">· dernière paye : ${eur(P.paye.montant)} le ${frDate(P.paye.date).slice(0,5)}</span>`:""}`,`<b>${eur(P.dispo)}</b>`)}
+    ${P.entrees>0.005?l("+ Rentrées prévues",eur(P.entrees)):""}
+    ${l(`− 📌 Paiements prévus${P.prevus.length?` (${P.prevus.length})`:""}`,eur(P.sorties))}
+    ${l("− 🐷 Épargne du mois",eur(P.epargne))}
+    ${P.cote>0.005?l("− 📅 Part du mois des enveloppes à l'année",eur(P.cote)):""}
+    ${l("<b>= Ce qui reste pour vivre</b>",`<b style="font-size:16px;color:${ok?"var(--pos)":"var(--neg)"}">${eur(P.reste)}</b>`,"border-bottom:0")}
+    <div style="margin-top:8px;padding:9px 11px;border-radius:14px;background:var(--surface-2);font-size:13px">${ok?`Soit environ <b>${eur(P.parJour)} par jour</b>${P.jours>=7?`, ou <b>${eur(P.parSem)} par semaine</b>`:""}, pour les courses, l'essence, les sorties et le reste.`:`⚠️ Il manque <b class="neg">${eur(-P.reste)}</b> pour tout couvrir : il faudra décaler un paiement, baisser l'épargne de ce mois ou piocher dans tes réserves.`}</div></div>
+  <div class="card"><h2>📌 À payer d'ici là <span class="tag">${P.prevus.length}</span></h2>
+    ${P.prevus.length?liste+(P.prevus.length>VU?`<div class="muted" style="font-size:12px;margin-top:6px">Et ${P.prevus.length-VU} de plus.</div>`:""):`<div class="muted" style="font-size:13px">Aucun paiement prévu avant ${quand}.</div>`}
+    <div style="margin-top:10px"><button class="btn ghost sm" style="width:auto" onclick="go('avenir')">Voir les paiements prévus →</button></div></div>
+  <div class="card"><h2>🐷 À mettre de côté</h2>
+    ${P.cible>0.005?l("Objectif d'épargne du mois",eur(P.cible))+l("Déjà mis de côté ce mois-ci",eur(P.fait))+l("<b>Reste à virer</b>",`<b>${eur(P.epargne)}</b>`,"border-bottom:0")
+      :P.epargne>0.005?l("Virements prévus vers ton épargne",`<b>${eur(P.epargne)}</b>`,"border-bottom:0")
+      :`<div class="muted" style="font-size:13px">Pas d'objectif d'épargne réglé. Tu peux en fixer un dans Budget → Épargne.</div>`}
+    ${P.cote>0.005?`<div class="muted" style="font-size:12.5px;margin-top:8px">📅 Et <b>${eur(P.cote)}</b> à garder pour tes enveloppes à l'année (${P.annee.map(c=>escH(c.name)).join(", ")}) : elles ne tombent pas chaque mois, mais leur part se met de côté chaque mois.</div>`:""}
+    <div style="margin-top:10px"><button class="btn ghost sm" style="width:auto" onclick="ouvrirBudget('epargne')">Voir mon épargne →</button></div></div>
+  <button class="btn" onclick="planPayeVu()">✔️ C'est fait pour cette paye</button>
+  <div class="muted" style="font-size:12px;margin:8px 0 12px;text-align:center">Le tableau de bord te le reproposera à ta prochaine paye.</div>
+  <button class="btn ghost sm" onclick="go('dash')">← Tableau de bord</button>`; }
 function pointVu(){ if(!DB.prefs) DB.prefs={}; DB.prefs.pointVu=todayISO(); save(); go("dash"); toast("✔️ Point de la semaine fait. Je te le repropose dans "+POINT_JOURS+" jours."); }
 /* la carte du tableau de bord : seulement quand le dernier point a POINT_JOURS jours (ou qu'il n'y en a jamais eu) */
 function pointRappelHTML(){ const vu=pref("pointVu")||"";
@@ -4257,6 +4342,7 @@ function viewPoint(){ const P=hebdoEtat(), dispo=disponible(computeBalances()), 
   /* 4 · à revoir */
   const j=P.der?Math.round((new Date(P.today)-new Date(P.der))/864e5):null, revoir=[];
   if(P.verif) revoir.push(l(`🔍 <b>${P.verif}</b> point${P.verif>1?"s":""} à vérifier dans tes opérations`,`<button class="btn sm" style="width:auto;padding:5px 10px" onclick="go('verif')">Vérifier</button>`));
+  if(P.doubles) revoir.push(l(`👯 <b>${P.doubles}</b> paiement${P.doubles>1?"s":""} prévu${P.doubles>1?"s":""} peut-être en double`,`<button class="btn sm" style="width:auto;padding:5px 10px" onclick="go('avenir')">Voir</button>`));
   if(P.retard.length) revoir.push(l(`⏰ <b>${P.retard.length}</b> paiement${P.retard.length>1?"s":""} prévu${P.retard.length>1?"s":""} dont la date est passée`,`<button class="btn sm" style="width:auto;padding:5px 10px" onclick="go('avenir')">Voir</button>`));
   if(j!=null&&j>=3) revoir.push(l(`✍️ Ta dernière saisie date d'il y a <b>${j} jours</b>`,`<button class="btn sm" style="width:auto;padding:5px 10px" onclick="go('saisie')">Saisir</button>`));
   return `<div class="pagehead">🗓️ Le point de la semaine</div>
@@ -4451,6 +4537,11 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [69,"07/12","💶 Le plan du jour de paye","Quand ta paye arrive, le tableau de bord te propose un plan : les paiements prévus, l'épargne à virer, la part de tes enveloppes à l'année, et ce qui reste pour vivre par jour.","Tableau de bord → 💶 Le plan de paye","planpaye"],
+  [69,"07/12","↪️ Report d'une enveloppe","Coche « report » sur une enveloppe : ce que tu n'as pas dépensé s'ajoute au mois suivant, un dépassement s'en retire.","Budget → Enveloppes","budget"],
+  [69,"07/12","👯 Paiements prévus en double","« À venir » signale le même montant prévu deux fois le même mois, pour supprimer celui en trop.","À venir → Paiements","avenir"],
+  [69,"07/12","✍️ Montants plus libres et raccourcis","Un montant accepte 12,50 ou 12.50, et même un calcul : 12,50+3,20. Sur l'ordinateur : 1 à 8 pour les onglets, N pour une nouvelle opération, / pour chercher, ? pour la liste.","Saisie",""],
+  [69,"07/12","📆 Le même mois l'an dernier","Le bilan du mois se compare aussi au même mois un an plus tôt, dès que tu as un an d'opérations. Et une semaine en cours n'est plus affichée en rouge dans tes heures.","Bilan du mois","rapport"],
   [68,"07/12","🙂 Ouvrir avec Face ID","Dans l'app iPhone, Face ID peut remplacer la frappe du code à l'ouverture (Touch ID sur le Mac). Le code reste valable. Il faut d'abord réinstaller l'app, puis cocher la case.","Réglages → 🔒 Code à l'ouverture","reglages"],
   [67,"07/12","📅 Des enveloppes à l'année","Pour ce qui ne tombe pas chaque mois (fêtes, entretien, abonnement annuel) : coche « à l'année » et l'enveloppe est jugée sur 12 mois, depuis janvier, au lieu de virer au rouge un seul mois.","Budget → Enveloppes","budget"],
   [66,"07/12","📊 Heures : le récap par mois en semaines","Chaque mois est compté en semaines entières, comme ta paie : 4 ou 5 semaines, plus de comparaison aux 182 h que tu ne fais jamais dans un mois.","Horaires → Mes heures","horaires"],
@@ -4548,7 +4639,7 @@ function viewRapport(){
     </div>`:""}
   </div>
 
-  ${bilanCompareHTML(m)}
+  ${bilanCompareHTML(m)}${bilanCompareHTML(m,true)}
 
   ${ouPartMonArgentHTML(m)}
 
@@ -4615,6 +4706,10 @@ function viewBesoins(){
 const JOURS=["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
 function toMin(hhmm){ if(!hhmm||hhmm.indexOf(":")<0)return null; const p=hhmm.split(":"); return (+p[0])*60+(+p[1]); }
 function hoursOf(e){ const a=toMin(e.debut),b0=toMin(e.fin); if(a==null||b0==null)return 0; let b=b0; if(b<a)b+=1440; const mins=b-a-(parseInt(e.pause)||0); return Math.max(0,mins)/60; }
+/* l'écart d'une semaine avec le contrat : en rouge seulement quand la semaine est finie (une semaine en cours n'est pas en retard) */
+function semEcartHTML(lundi,tot,contrat){ const d=tot-contrat;
+  if(d<-0.005&&addDays(lundi,6)>=todayISO()) return `<span class="muted" style="font-weight:700">(en cours · encore ${fmtH(-d)})</span>`;
+  return `<span style="color:${d>=-0.005?'var(--pos)':'var(--neg)'};font-weight:700">(${d>=-0.005?'+':''}${fmtH(Math.abs(d)<0.005?0:d)})</span>`; }
 function fmtH(h){ const s=h<0?"−":""; h=Math.abs(h); const H=Math.floor(h+1e-6),M=Math.round((h-H)*60); return s+H+"h"+String(M).padStart(2,"0"); }
 function jourNom(iso){ const p=iso.split("-").map(Number); return JOURS[new Date(p[0],p[1]-1,p[2]).getDay()]; }
 function weekKey(iso){ const p=iso.split("-").map(Number); const d=new Date(p[0],p[1]-1,p[2]); const off=(d.getDay()+6)%7; d.setDate(d.getDate()-off);
@@ -4880,7 +4975,7 @@ function viewHoraires(){
     ${dayRows}
     <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);margin-top:8px;padding-top:10px;font-weight:800">
       <span>Total de la semaine</span>
-      <span>${fmtH(semTot)} <span style="color:${semDiff>=0?'var(--pos)':'var(--neg)'};font-weight:700">(${semDiff>=0?'+':''}${fmtH(semDiff)})</span></span></div>
+      <span>${fmtH(semTot)} ${semEcartHTML(planWk,semTot,contrat)}</span></div>
     <div class="muted" style="font-size:11px;margin-top:8px">Touche un jour pour le saisir. Le détail de chaque journée est dans l'onglet 📊 Mes heures.</div>
   </div>`;
 
@@ -4977,7 +5072,7 @@ function viewHoraires(){
           <div class="muted" style="font-size:11.5px">${x.debut}–${x.fin}${x.pause?` · coupure ${x.pause} min`:''}${x.note?' · '+x.note:''}</div></div>
         <div style="text-align:right"><div style="font-weight:800">${fmtH(h)}</div><div style="font-size:11px;color:${d>=0?'var(--pos)':'var(--neg)'}">${d>=0?'+':''}${fmtH(d)}</div></div>
         <button class="del" onclick="horEdit('${x.id}')">✏️</button><button class="del" onclick="delHoraire('${x.id}')">🗑️</button></div>`;}).join("");
-    const wp=w.split("-"); return `<div class="card"><h2>Semaine du ${wp[2]}/${wp[1]} <span style="margin-left:auto;font-size:13px">${fmtH(tot)} <span style="color:${diff>=0?'var(--pos)':'var(--neg)'};font-weight:700">(${diff>=0?'+':''}${fmtH(diff)})</span></span></h2>${rows}</div>`;
+    const wp=w.split("-"); return `<div class="card"><h2>Semaine du ${wp[2]}/${wp[1]} <span style="margin-left:auto;font-size:13px">${fmtH(tot)} ${semEcartHTML(w,tot,contrat)}</span></h2>${rows}</div>`;
   }).join("");
 
   /* ---------- MON CONTRAT (sorti du formulaire : on le règle une fois) ---------- */
@@ -5095,7 +5190,7 @@ function horEdit(id){ UI.horEdit=(DB.horaires||[]).find(x=>x.id===id); UI.horPau
 function delHoraire(id){ const i=(DB.horaires||[]).findIndex(x=>x.id===id); if(i<0)return;
   const copie=DB.horaires[i]; DB.horaires.splice(i,1); save(); render();
   toast("Journée supprimée",{libelle:"↩️ Annuler",fn:()=>{ DB.horaires.splice(Math.min(i,DB.horaires.length),0,copie); save(); render(); toast("Remise ✅"); }}); }
-function setPrevu(v){ const n=parseFloat(String(v).replace(",",".")); if(isNaN(n))return; DB.heuresPrevuesJour=n; save(); render(); }
+function setPrevu(v){ const n=lireMontant(v); if(isNaN(n))return; DB.heuresPrevuesJour=n; save(); render(); }
 function saveVac(){
   let du=document.getElementById("vDu").value, au=document.getElementById("vAu").value;
   if(!du||!au){toast("Dates de début et de fin requises");return;}
@@ -5109,11 +5204,11 @@ function vacEdit(id){ UI.vacEdit=(DB.vacances||[]).find(x=>x.id===id); render();
 function delVac(id){ const i=(DB.vacances||[]).findIndex(x=>x.id===id); if(i<0)return;
   const copie=DB.vacances[i]; DB.vacances.splice(i,1); save(); render();
   toast("Vacances supprimées",{libelle:"↩️ Annuler",fn:()=>{ DB.vacances.splice(Math.min(i,DB.vacances.length),0,copie); save(); render(); toast("Remises ✅"); }}); }
-function setCongesDepart(v){ DB.congesDepart=Math.max(0,parseFloat(String(v).replace(",","."))||0); save(); render(); }
+function setCongesDepart(v){ DB.congesDepart=Math.max(0,lireMontant(v)||0); save(); render(); }
 function setCongesDepuis(v){ if(v){ DB.congesDepuis=v; save(); render(); } }
-function setCongesTaux(v){ DB.congesTaux=Math.max(0,parseFloat(String(v).replace(",","."))||0); save(); render(); }
+function setCongesTaux(v){ DB.congesTaux=Math.max(0,lireMontant(v)||0); save(); render(); }
 function setSamediLibre(v){ DB.samediLibre=!!v; save(); render(); }
-function setContrat(v){ const n=parseFloat(String(v).replace(",",".")); if(isNaN(n))return; DB.contratHebdo=n; save(); render(); }
+function setContrat(v){ const n=lireMontant(v); if(isNaN(n))return; DB.contratHebdo=n; save(); render(); }
 /* semainier : navigation de semaine (±7j) + clic sur un jour pour le pré-saisir */
 function planMove(d){ const base=UI.planWeek||weekKey(todayISO()); const p=base.split("-").map(Number); const dt=new Date(p[0],p[1]-1,p[2]+d*7); UI.planWeek=weekKey(dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0")); render(); }
 function planAdd(iso){ UI.horEdit={date:iso}; UI.horPause=false; versFormHoraire(); }
@@ -5185,6 +5280,7 @@ function viewReglages(){
       <div class="field" style="margin:0"><button class="btn ghost sm" onclick="addLib()">+ Ajouter à ma liste</button></div></div></div>
   ${rappelsCarteHTML()}
   <div class="card"><h2>🎛️ Affichage</h2>
+    ${navigator.maxTouchPoints>0?"":`<div class="muted" style="font-size:12.5px;margin-bottom:10px">⌨️ Au clavier, hors d'un champ : <b>1</b> à <b>8</b> pour les onglets, <b>N</b> nouvelle opération, <b>/</b> chercher, <b>P</b> le point de la semaine. <button class="btn ghost sm" style="display:inline;width:auto;padding:3px 8px" onclick="raccourcisAide()">tous les raccourcis</button></div>`}
     <label class="prefrow"><input type="checkbox" ${pref("couleurBanque")?"checked":""} onchange="setPref('couleurBanque',this.checked)"> <span>Colorer mes comptes selon leur banque : un <b>point de couleur</b> après le nom du compte, partout (🔵 LCL, 🟣 Revolut… dans les listes), et sur le tableau de bord une bordure et le total par banque</span></label>
     <label class="prefrow"><input type="checkbox" ${pref("tdbPayer")?"checked":""} onchange="setPref('tdbPayer',this.checked)"> <span>Bouton <b>✅ Payé</b> dans « À venir bientôt », sur le tableau de bord</span></label>
     <div class="row2" style="margin-top:10px">
@@ -5213,7 +5309,7 @@ function viewReglages(){
       <button class="btn danger sm" onclick="resetAll()">♻️ Réinitialiser</button>
     </div></div>`;
 }
-function setAcc(i,f,v){ const a=DB.accounts[i]; if(!a)return; a[f]= f==="opening"?(parseFloat(String(v).replace(",","."))||0): f==="active"?!!v: v; save(); if(f==="opening"||f==="active"||f==="emoji"||f==="banque")render(); }
+function setAcc(i,f,v){ const a=DB.accounts[i]; if(!a)return; a[f]= f==="opening"?(lireMontant(v)||0): f==="active"?!!v: v; save(); if(f==="opening"||f==="active"||f==="emoji"||f==="banque")render(); }
 /* ---------- Banques (couleur des comptes sur le tableau de bord) ---------- */
 function banqueOptions(sel){ return `<option value="" ${!sel?'selected':''}>— à part —</option>`+(DB.banques||[]).map(b=>`<option value="${b.id}" ${sel===b.id?'selected':''}>${escH(b.nom)}</option>`).join(""); }
 function setBanque(i,f,v){ const b=DB.banques[i]; if(!b)return; if(f==="nom") b.nom=v.trim()||b.nom; else b[f]=v; save(); render(); }
@@ -5713,6 +5809,23 @@ async function codeOubliValider(){ const btn=document.getElementById("codeOubliB
 /* clavier : Entrée ou Espace sur une ligne ou une pastille cliquable (role="button" hors <button>) fait comme un clic */
 document.addEventListener("keydown",e=>{ const c=e.target; if((e.key!=="Enter"&&e.key!==" ")||e.metaKey||e.ctrlKey||e.altKey) return;
   if(c&&c.matches&&c.matches('[role="button"][tabindex]')&&c.tagName!=="BUTTON"){ e.preventDefault(); c.click(); } });
+/* ⌨️ Raccourcis (ordinateur) : seulement hors d'un champ, sans fenêtre ni code ouverts, sans Cmd/Ctrl/Alt.
+   1 à 8 = les onglets du menu dans l'ordre · N = nouvelle opération · / = chercher dans les opérations · P = le point de la
+   semaine · R = réglages · ? = la liste. */
+const RACCOURCIS=[["1 à 8","les onglets du menu, dans l'ordre"],["N","nouvelle opération"],["/","chercher dans les opérations"],["P","le point de la semaine"],["R","les réglages"],["?","revoir cette liste"]];
+function raccourcisAide(){ demander("⌨️ Raccourcis clavier\n"+RACCOURCIS.map(r=>r[0]+"  →  "+r[1]).join("\n")+"\n\nIls marchent quand le curseur n'est pas dans un champ.",{oui:"OK",non:"Fermer"}); }
+document.addEventListener("keydown",e=>{ if(e.metaKey||e.ctrlKey||e.altKey||e.isComposing||e.defaultPrevented||MODALE||CODE.mode) return;
+  const c=e.target, ao=document.getElementById("authOverlay"); if(c&&c.closest&&c.closest("input,textarea,select,[contenteditable]")) return;
+  if(ao&&ao.classList.contains("show")) return;
+  const k=e.key.length===1?e.key.toLowerCase():e.key;
+  if(/^[1-8]$/.test(k)&&NAV[+k-1]) go(NAV[+k-1][0]);
+  else if(k==="n") go("saisie");
+  else if(k==="/"){ go("tx"); setTimeout(()=>{ const q=document.getElementById("txq"); if(q){ q.focus(); q.select(); } },30); }
+  else if(k==="p") go("point");
+  else if(k==="r") go("reglages");
+  else if(k==="?") raccourcisAide();
+  else return;
+  e.preventDefault(); });
 /* clavier (sur le Mac, on tape le code) : chiffres, Retour arrière, Échap pour annuler un réglage */
 document.addEventListener("keydown",e=>{ if(!CODE_PIN.includes(CODE.mode)) return;
   if(e.metaKey||e.ctrlKey||e.altKey) return;
