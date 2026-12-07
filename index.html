@@ -255,7 +255,7 @@ body.calc-ouverte .toast{bottom:calc(min(370px,55vh) + var(--navh,0px) + 14px)}
 .libdrop.show{display:block}
 .libdrop .it{display:flex;align-items:center;gap:8px;padding:10px 14px;cursor:pointer;font-size:13.5px;border-bottom:1px solid var(--line)}
 .libdrop .it:last-child{border-bottom:none}
-.libdrop .it:active,.libdrop .it:hover{background:var(--accent-soft)}
+.libdrop .it:active,.libdrop .it:hover,.libdrop .it.sel{background:var(--accent-soft)}
 .libdrop .it .c{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
 .txlist{display:flex;flex-direction:column;gap:2px}
 .tx{display:flex;align-items:center;gap:11px;padding:11px 4px;border-bottom:1px solid var(--line)}
@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v63 · 07/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v64 · 07/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1376,7 +1376,11 @@ function renderNav(){
 function go(tab){ if(UI.avantBilan&&tab!=="rapport"&&tab!=="annee"){ UI.year=UI.avantBilan.y; UI.month=UI.avantBilan.m; UI.avantBilan=null; }
   if(UI.filtreAuto){ UI.filtreAuto=false; TXFILTER={q:"",cat:"",acct:"",type:"",date:"",montant:"",partout:false}; }
   UI.neufs=null; if(tab!=="partage") UI.partage=null; UI.calMois=null; UI.calJour=null;
-  UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.txSel=null; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); }
+  UI.tab=tab; UI.avForm=false; UI.detteForm=false; UI.detteEdit=null; UI.edit=null; UI.retour=null; UI.objDepuis=null; UI.recountActive=false; UI.serieOpen=null; UI.orgComptes=false; UI.orgDash=false; UI.pointVoir=false; UI.txSel=null; UI.espRecompter=false; UI.fusionCat=null; saisieQuestionsRaz(); if(tab==="saisie")UI.type="dep"; renderNav(); render(); window.scrollTo(0,0); if(tab==="saisie") saisieCurseur(); }
+/* ⌨️ sur ordinateur, la Saisie s'ouvre le curseur dans « Montant » (pas sur téléphone : le clavier masquerait la page) */
+function saisieCurseur(){ if(navigator.maxTouchPoints>0) return; const m=document.getElementById("fMontant"); if(m) m.focus({preventScroll:true}); }
+/* ⌨️ Entrée dans un champ de la Saisie = le bouton du bas. Pour une NOUVELLE opération, on reste sur la Saisie, vide, prête pour la suivante. */
+async function saveClavier(){ UI.saisieEncore=!(UI.edit&&(UI.edit.id||UI.edit.copie)); try{ await saveTx(); } finally{ UI.saisieEncore=false; } }
 function render(){
   const m=document.getElementById("main");
   const v={dash:viewDash,saisie:viewSaisie,tx:viewTx,avenir:viewAvenir,budget:viewBudget,ia:viewIA,rapport:viewRapport,annee:viewAnnee,abos:viewAbos,pointage:viewPointage,verif:viewVerif,neuf:viewNeuf,partage:viewPartage,objectifs:viewObjectifs,besoins:viewBesoins,reglages:viewReglages,compteur:viewCompteur,crypto:viewCrypto,horaires:viewHoraires}[UI.tab]||viewDash;
@@ -1827,6 +1831,7 @@ function viewSaisie(){
       <button type="button" class="btn ghost sm" style="width:auto;padding:7px 12px;font-size:12.5px" title="Ce n'est pas ça : l'opération ne compte plus pour cette dette" onclick="saisieDetacher()">✂️ Détacher</button></div>`:""}
     ${body}
     <button class="btn" onclick="saveTx()">${editing?"💾 Enregistrer":"✅ Ajouter"}</button>
+    ${navigator.maxTouchPoints>0?"":`<div class="muted" style="font-size:11.5px;margin-top:6px;text-align:center">⌨️ Tab pour passer d'un champ à l'autre · Entrée pour ${editing?"enregistrer":e.copie?"ajouter":"ajouter et saisir la suivante"}</div>`}
     ${editing&&ticketDe(UI.edit)?ticketFicheHTML(UI.edit):""}
     ${t==="dep"?`<button class="btn ghost" onclick="saveEtPartager()" style="margin-top:8px" title="Un ticket avec plusieurs sortes d'achats : chaque part va dans sa catégorie">✂️ ${editing?"Enregistrer et partager":"Ajouter et partager"} entre plusieurs catégories</button>`:""}
     ${editing?`<button class="btn ghost" onclick="dupTx(UI.edit.id)" style="margin-top:8px" title="Ouvre une copie à la date d'aujourd'hui ; celle-ci ne change pas">📄 Refaire la même aujourd'hui</button>`:""}
@@ -2010,16 +2015,26 @@ function bindSaisie(){
     if(!items.length){ drop.classList.remove("show"); drop.innerHTML=""; return; }
     drop.innerHTML=items.map((p,i)=>`<div class="it" data-i="${i}">${p.star?"⭐ ":""}${escH(p.txt)}<span class="c">${tr?escH(acctName(p.from)+" → "+acctName(p.to)):(p.cat?escH(p.cat)+(p.sub?" / "+escH(p.sub):""):"")}${p.n>1?` · ${p.n}×`:""}</span></div>`).join("");
     drop.classList.add("show");
-    drop.querySelectorAll(".it").forEach(el=>el.addEventListener("mousedown",ev=>{ ev.preventDefault();
-      const p=items[+el.dataset.i]; note.value=p.txt;
+    choix=-1; prendre=i=>{ const p=items[i]; if(!p) return; note.value=p.txt;
       if(tr){ /* on remet aussi les deux comptes de la dernière fois */
         const f=document.getElementById("fFrom"), t=document.getElementById("fTo");
         if(f&&acct(p.from)) f.value=p.from; if(t&&acct(p.to)) t.value=p.to; espSync();
         drop.classList.remove("show"); return; }
       if(p.cat&&catObj(p.cat)) applySugg(p.cat,p.sub||"");
       drop.classList.remove("show"); runStar(); runSugg();
-    }));
+    };
+    drop.querySelectorAll(".it").forEach(el=>el.addEventListener("mousedown",ev=>{ ev.preventDefault(); prendre(+el.dataset.i); }));
   };
+  /* ⌨️ ↓ ↑ parcourent les libellés proposés, Entrée prend celui qui est surligné, Échap ferme la liste */
+  let choix=-1, prendre=()=>{};
+  note.addEventListener("keydown",ev=>{ if(!drop||!drop.classList.contains("show")) return; const L=drop.querySelectorAll(".it");
+    if(ev.key==="ArrowDown"||ev.key==="ArrowUp"){ ev.preventDefault(); choix=(choix+(ev.key==="ArrowDown"?1:-1)+L.length+(choix<0&&ev.key==="ArrowUp"?1:0))%L.length;
+      L.forEach((el,i)=>el.classList.toggle("sel",i===choix)); L[choix].scrollIntoView({block:"nearest"}); }
+    else if(ev.key==="Enter"&&choix>=0){ ev.preventDefault(); prendre(choix); }
+    else if(ev.key==="Escape"){ drop.classList.remove("show"); choix=-1; } });
+  const carte=note.closest(".card");
+  if(carte) carte.addEventListener("keydown",ev=>{ if(ev.key!=="Enter"||ev.defaultPrevented||ev.isComposing||ev.metaKey||ev.ctrlKey||ev.altKey||ev.target.tagName!=="INPUT") return;
+    ev.preventDefault(); saveClavier(); });   /* une date mal tapée a déjà arrêté l'Entrée (dateClavier) */
   note.addEventListener("input",()=>{ runSugg(); runStar(); showDrop(); });
   note.addEventListener("focus",showDrop);
   note.addEventListener("blur",()=>setTimeout(()=>{ if(drop)drop.classList.remove("show"); },150));
@@ -2164,6 +2179,8 @@ function ajusterDecomptes(old,obj){
   return {auto, recompter};
 }
 function commit(obj,eid,dest,detail){
+  if(UI.saisieEncore&&!eid&&!dest) dest="saisie";   /* ⌨️ ajoutée avec Entrée : on enchaîne sur la suivante */
+  UI.saisieEncore=false;
   dest=dest||"tx";   /* page affichée une fois l'opération enregistrée */
   const old=eid?DB.transactions.find(t=>t.id===eid):null;   /* version d'avant, pour corriger les décomptes d'espèces */
   if(old&&old.verifOk&&old.date===obj.date&&memesEffets(old,obj)) obj.verifOk=true;   /* 🔍 « C'est bon » : gardé tant que ni la date, ni le montant, ni le compte ne changent */
@@ -4345,6 +4362,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [64,"07/12","⌨️ Saisir sans la souris","Sur l'ordinateur : le curseur arrive dans Montant, Tab passe d'un champ à l'autre, ↓ choisit un libellé proposé, Entrée ajoute et prépare la suivante.","Saisie","saisie"],
   [63,"07/12","⌨️ Les dates au clavier","Sur l'ordinateur, toutes les dates se tapent : 6, 6/12 ou 6 décembre 2026. Tab passe au champ suivant, ↑ et ↓ changent d'un jour.","Partout où il y a une date",""],
   [62,"05/12","🛟 Tickets partagés surveillés","Si une part d'un ticket revient après une synchronisation entre deux appareils, « Vérifier mes opérations » te le signale.","Opérations → 🔍 Vérifier mes opérations","verif"],
   [61,"05/12","💰 Solde prévu jour par jour","Dans le calendrier, touche un jour : tu vois ce qu'il te restera ce soir-là après les paiements prévus, et le jour où tu passerais sous zéro est entouré en rouge.","À venir → 🗓️ Calendrier","avenir"],
