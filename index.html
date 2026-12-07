@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v65 · 07/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v66 · 07/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -4435,6 +4435,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [66,"07/12","📊 Heures : le récap par mois en semaines","Chaque mois est compté en semaines entières, comme ta paie : 4 ou 5 semaines, plus de comparaison aux 182 h que tu ne fais jamais dans un mois.","Horaires → Mes heures","horaires"],
   [65,"07/12","🗓️ Le point de la semaine","Un seul écran, deux minutes : ce qui est sorti en 7 jours, les enveloppes qui chauffent, ce qui tombe dans les 7 jours et ce qui reste à revoir. Le tableau de bord te le propose chaque semaine.","Tableau de bord","point"],
   [64,"07/12","⌨️ Saisir sans la souris","Sur l'ordinateur : le curseur arrive dans Montant, Tab passe d'un champ à l'autre, ↓ choisit un libellé proposé, Entrée ajoute et prépare la suivante.","Saisie","saisie"],
   [63,"07/12","⌨️ Les dates au clavier","Sur l'ordinateur, toutes les dates se tapent : 6, 6/12 ou 6 décembre 2026. Tab passe au champ suivant, ↑ et ↓ changent d'un jour.","Partout où il y a une date",""],
@@ -4700,6 +4701,19 @@ function semainesDe(du,au){
   }
   return out;
 }
+/* Récap par mois (Horaires → Mes heures) : par PÉRIODE DE PAIE en semaines entières, comme le relevé — jamais contre la
+   mensualisation (on ne fait pas 182 h dans un mois : on fait 4 ou 5 semaines). Seules les semaines finies comptent ;
+   « Dû » = contrat × ces semaines, hors semaines sans aucune heure saisie (congés, pas encore rempli). */
+function recapPaie(){ const today=todayISO(), contrat=contratHebdo(), H=(DB.horaires||[]).filter(x=>x.date);
+  const yms=[...new Set(H.map(x=>moisDeSemaine(weekKey(x.date))).concat(H.map(x=>x.date.slice(0,7))))].sort((a,b)=>b.localeCompare(a));
+  return yms.map(ym=>{ const per=periodeDe(ym); let fait=0, du=0, cours=0, nb=0, finies=0, vides=0;
+    semainesDe(per.du,per.au).forEach(s=>{ const a=s.lundi<per.du?per.du:s.lundi, b=s.dimanche>per.au?per.au:s.dimanche, part=(Math.round((new Date(b)-new Date(a))/864e5)+1)/7;
+      nb+=part;
+      if(b>=today){ cours+=s.dedans; return; }      /* semaine en cours ou à venir : pas encore comptée */
+      finies+=part;
+      if(!s.dedans){ vides+=part; return; }
+      fait+=s.dedans; du+=contrat*part; });
+    return {ym,per,nb,finies,vides,fait,du,cours,finie:per.au<today}; }).filter(r=>r.fait+r.cours>0.005); }
 function viewReleve(){
   const ym=releveYM();
   const mode=UI.releveMode||"periode";                 /* « periode » = semaines complètes, comme la paie */
@@ -4852,23 +4866,25 @@ function viewHoraires(){
     <div class="muted" style="font-size:11px;margin-top:8px">Touche un jour pour le saisir. Le détail de chaque journée est dans l'onglet 📊 Mes heures.</div>
   </div>`;
 
-  /* ---------- TABLEAU RÉCAP PAR MOIS (vs contrat 42h/sem) ---------- */
-  const months={}; list.forEach(x=>{const m=(x.date||"").slice(0,7); if(m)months[m]=(months[m]||0)+hoursOf(x);});
-  const mkeys=Object.keys(months).sort((a,b)=>b.localeCompare(a));
-  const moisRows=mkeys.map(m=>{const tot=months[m],du=prevuMois(),diff=tot-du,mp=m.split("-");
+  /* ---------- TABLEAU RÉCAP PAR MOIS : par période de paie, en semaines entières (recapPaie) ---------- */
+  const RP=recapPaie(), nSem=n=>String(Math.round(n*10)/10).replace(".",",")+" semaine"+(n>=2?"s":"");
+  const moisRows=RP.map(r=>{ const diff=r.fait-r.du, mp=r.ym.split("-"), rien=r.finies-r.vides<0.005;
+    const sous=(r.finie?nSem(r.nb):`en cours · ${nSem(r.finies)} finie${r.finies>=2?"s":""} sur ${String(Math.round(r.nb*10)/10).replace(".",",")}`)
+      +(r.vides>0.005?` · ${nSem(r.vides)} sans heures`:"")+(r.cours>0.005?` · ${fmtH(r.cours)} pas encore comptées`:"");
     return `<tr style="border-bottom:1px solid var(--line)">
-      <td style="padding:9px 4px;text-transform:capitalize;font-weight:700">${MOISNOM[+mp[1]-1]} ${mp[0]}</td>
-      <td style="padding:9px 4px;text-align:right;font-weight:800">${fmtH(tot)}</td>
-      <td style="padding:9px 4px;text-align:right;color:var(--muted)">${fmtH(du)}</td>
-      <td style="padding:9px 4px;text-align:right;font-weight:700;color:${diff>=0?'var(--pos)':'var(--neg)'}">${diff>=0?'+':''}${fmtH(diff)}</td></tr>`;}).join("");
+      <td style="padding:9px 4px"><span style="text-transform:capitalize;font-weight:700">${MOISNOM[+mp[1]-1]} ${mp[0]}</span><div class="muted" style="font-size:11px">${sous}<br>du ${frDate(r.per.du).slice(0,5)} au ${frDate(r.per.au).slice(0,5)}</div></td>
+      <td style="padding:9px 4px;text-align:right;font-weight:800">${rien?"—":fmtH(r.fait)}</td>
+      <td style="padding:9px 4px;text-align:right;color:var(--muted)">${rien?"—":fmtH(r.du)}</td>
+      <td style="padding:9px 4px;text-align:right;font-weight:700;color:${diff>=-0.005?'var(--pos)':'var(--neg)'}">${rien?"—":(diff>=-0.005?'+':'')+fmtH(Math.abs(diff)<0.005?0:diff)}</td></tr>`;}).join("");
   const tableauHTML=`<div class="card"><h2>📊 Récap par mois <span class="tag">contrat ${contrat}h/sem</span></h2>
-    ${mkeys.length?`<table style="width:100%;border-collapse:collapse;font-size:13.5px">
+    ${RP.length?`<table style="width:100%;border-collapse:collapse;font-size:13.5px">
       <tr style="border-bottom:2px solid var(--line)"><th style="text-align:left;padding:6px 4px;font-size:11px;color:var(--muted)">Mois</th>
       <th style="text-align:right;padding:6px 4px;font-size:11px;color:var(--muted)">Effectué</th>
       <th style="text-align:right;padding:6px 4px;font-size:11px;color:var(--muted)">Dû</th>
       <th style="text-align:right;padding:6px 4px;font-size:11px;color:var(--muted)">Écart</th></tr>
       ${moisRows}</table>
-      <div class="muted" style="font-size:11.5px;margin-top:9px">« Dû » = ${contrat}h/sem × 52 ÷ 12 = <b>${fmtH(prevuMois())}</b> par mois — le même calcul que ta fiche de paie. Contrat modifiable ci-dessous.</div>`
+      <div class="muted" style="font-size:11.5px;margin-top:9px">Compté en <b>semaines entières</b> (lundi → dimanche), comme ta paie et ton relevé : un mois, c'est 4 ou 5 semaines. « Dû » = ${contrat}h × le nombre de semaines finies. La semaine en cours n'est pas encore comptée.</div>
+      <div class="muted" style="font-size:11.5px;margin-top:5px">Les <b>${fmtH(prevuMois())}</b> de ta fiche de paie (${contrat}h × 52 ÷ 12) sont une moyenne sur l'année : tu ne les fais jamais dans un mois précis. Contrat modifiable ci-dessous.</div>`
       :`<div class="empty">Saisis des journées pour voir ton récap mensuel.</div>`}
   </div>`;
 
