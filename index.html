@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v67 · 07/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v68 · 07/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -4451,6 +4451,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [68,"07/12","🙂 Ouvrir avec Face ID","Dans l'app iPhone, Face ID peut remplacer la frappe du code à l'ouverture (Touch ID sur le Mac). Le code reste valable. Il faut d'abord réinstaller l'app, puis cocher la case.","Réglages → 🔒 Code à l'ouverture","reglages"],
   [67,"07/12","📅 Des enveloppes à l'année","Pour ce qui ne tombe pas chaque mois (fêtes, entretien, abonnement annuel) : coche « à l'année » et l'enveloppe est jugée sur 12 mois, depuis janvier, au lieu de virer au rouge un seul mois.","Budget → Enveloppes","budget"],
   [66,"07/12","📊 Heures : le récap par mois en semaines","Chaque mois est compté en semaines entières, comme ta paie : 4 ou 5 semaines, plus de comparaison aux 182 h que tu ne fais jamais dans un mois.","Horaires → Mes heures","horaires"],
   [65,"07/12","🗓️ Le point de la semaine","Un seul écran, deux minutes : ce qui est sorti en 7 jours, les enveloppes qui chauffent, ce qui tombe dans les 7 jours et ce qui reste à revoir. Le tableau de bord te le propose chaque semaine.","Tableau de bord","point"],
@@ -5617,6 +5618,26 @@ function donneesWidgets(){
 const CODE_CLE="mb-code", CODE_BLOQ="mb-code-bloque", CODE_VEILLE=5*60*1000, CODE_ESSAIS=5;
 var CODE={mode:null,saisi:"",premier:"",erreurs:0,msg:"",cacheA:0};
 const CODE_PIN=["ouvrir","actuel-retirer","actuel-changer","nouveau1","nouveau2"];
+/* 🙂 Face ID ou Touch ID (dans l'app iPhone ou Mac seulement) : un raccourci pour le code, jamais un remplacement. L'app donne
+   window.AppIPhone.biometrie = {type, verifier(raison) → Promise<true|false>} ; dans un navigateur, rien. Le choix est propre à
+   l'appareil (localStorage "mb-code-bio"), n'existe qu'avec un code et s'efface avec lui. Demandé tout seul à l'ouverture et au
+   retour d'absence ; refusé, annulé ou code bloqué : il reste le code. Activer demande d'abord d'être reconnu. */
+const CODE_BIO="mb-code-bio";
+function bioApp(){ const b=window.AppIPhone&&window.AppIPhone.biometrie; return b&&b.type&&typeof b.verifier==="function"?b:null; }
+function bioNom(){ const b=bioApp(); return !b?"":b.type==="faceID"?"Face ID":b.type==="touchID"?"Touch ID":"la biométrie"; }
+function bioActif(){ try{ return !!bioApp()&&!!codeLire()&&localStorage.getItem(CODE_BIO)==="1"; }catch(e){ return false; } }
+function bioOublier(){ try{ localStorage.removeItem(CODE_BIO); }catch(e){} }
+async function codeBio(){ const b=bioApp(); if(!b||!bioActif()||CODE.mode!=="ouvrir"||CODE.bio||codeBloque()) return;
+  CODE.bio=true; let oui=false;
+  try{ oui=await b.verifier("Ouvrir Mon budget"); }catch(e){}
+  CODE.bio=false;
+  if(oui===true&&CODE.mode==="ouvrir"&&bioActif()) codeFermer(); }
+async function bioRegler(on){ const b=bioApp(); if(!b||!codeLire()) return;
+  if(!on){ bioOublier(); render(); toast("Seul le code ouvre l'app sur cet appareil"); return; }
+  let oui=false; try{ oui=await b.verifier("Activer "+bioNom()+" pour Mon budget"); }catch(e){}
+  if(oui!==true){ render(); toast(bioNom()+" ne t'a pas reconnu : rien n'est changé"); return; }
+  try{ localStorage.setItem(CODE_BIO,"1"); }catch(e){ render(); toast("Impossible d'enregistrer ce choix sur cet appareil"); return; }
+  render(); toast("✅ "+bioNom()+" ouvre maintenant l'app. Ton code reste valable."); }
 function codeLire(){ try{ const c=JSON.parse(localStorage.getItem(CODE_CLE)||"null"); return c&&c.h&&c.sel?c:null; }catch(e){ return null; } }
 async function codeHash(pin,sel){ const txt=sel+":"+pin;
   try{ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(txt)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
@@ -5655,6 +5676,7 @@ function codeDessiner(){ const o=document.getElementById("codeOverlay"); if(!o||
     <div class="codepts">${[0,1,2,3].map(i=>`<i class="${i<CODE.saisi.length?"on":""}"></i>`).join("")}</div>
     <div class="codemsg">${escH(msg)}</div>
     <div class="codepad">${[1,2,3,4,5,6,7,8,9].map(t).join("")}<button class="vide" tabindex="-1"></button>${t(0)}<button onclick="codeEffacer()" aria-label="Effacer">⌫</button></div>
+    ${CODE.mode==="ouvrir"&&!att&&bioActif()?`<div><button class="codelien" onclick="codeBio()">🙂 Utiliser ${bioNom()}</button></div>`:""}
     ${CODE.mode==="ouvrir"?`<div><button class="codelien" onclick="codeOuvrir('oubli')">Code oublié ?</button></div>`:`<div><button class="codelien" onclick="codeFermer()">Annuler</button></div>`}</div>`;
   if(att) setTimeout(()=>{ if(CODE.mode&&CODE.mode!=="oubli") codeDessiner(); },1000); }
 function codeEffacer(){ if(CODE_PIN.includes(CODE.mode)){ CODE.saisi=CODE.saisi.slice(0,-1); CODE.msg=""; codeDessiner(); } }
@@ -5672,7 +5694,7 @@ async function codeValider(){ const m=CODE.mode, pin=CODE.saisi; if(!CODE_PIN.in
   if(await codeHash(pin,c.sel)===c.h){ CODE.erreurs=0; codeErrEcrire(null); try{ localStorage.removeItem(CODE_BLOQ); }catch(e){}
     if(m==="ouvrir"){ codeFermer(); return; }
     if(m==="actuel-changer") return codeOuvrir("nouveau1");
-    try{ localStorage.removeItem(CODE_CLE); }catch(e){} codeFermer(); render(); toast("🔓 Code retiré de cet appareil"); return; }
+    try{ localStorage.removeItem(CODE_CLE); }catch(e){} bioOublier(); codeFermer(); render(); toast("🔓 Code retiré de cet appareil"); return; }
   const er=codeErrLire(); er.e++; CODE.saisi=""; CODE.msg="Code incorrect";
   if(er.e>=CODE_ESSAIS){ er.e=0; const attente=Math.min(15*60,30*Math.pow(2,er.b)); er.b++; try{ localStorage.setItem(CODE_BLOQ,String(Date.now()+attente*1000)); }catch(e){} }
   codeErrEcrire(er);
@@ -5685,7 +5707,7 @@ async function codeOubliValider(){ const btn=document.getElementById("codeOubliB
   try{ const {data,error}=await sb.auth.signInWithPassword({email,password:pwd}); if(error) throw error;
     if(!data.user||data.user.id!==attendu){ if(!SB_USER){ try{ await sb.auth.signOut(); }catch(e){} } throw new Error("autre compte"); }
     try{ localStorage.removeItem(CODE_CLE); localStorage.removeItem(CODE_BLOQ); }catch(e){}
-    codeErrEcrire(null); const etait=!!SB_USER; codeFermer();
+    bioOublier(); codeErrEcrire(null); const etait=!!SB_USER; codeFermer();
     if(etait){ render(); toast("🔓 Code retiré : tu peux en choisir un nouveau dans les Réglages"); } else await afterLogin(data.user);
   }catch(e){ CODE.msg=/invalid/i.test(e.message||"")?"Mot de passe incorrect":e.message==="autre compte"?"Ce n'est pas le compte de cet appareil":"Vérification impossible : "+(e.message||"erreur"); codeDessiner(); } }
 /* clavier : Entrée ou Espace sur une ligne ou une pastille cliquable (role="button" hors <button>) fait comme un clic */
@@ -5699,17 +5721,19 @@ document.addEventListener("keydown",e=>{ if(!CODE_PIN.includes(CODE.mode)) retur
 /* de retour après une longue absence : le code est redemandé */
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){ CODE.cacheA=Date.now(); return; }
   /* aussi quand un réglage du code était resté ouvert (« Entre ton code actuel » puis « Annuler » laissait entrer) */
-  if(codeLire()&&CODE.mode!=="ouvrir"&&CODE.mode!=="oubli"&&CODE.cacheA&&Date.now()-CODE.cacheA>CODE_VEILLE) codeOuvrir("ouvrir"); });
+  if(codeLire()&&CODE.mode!=="ouvrir"&&CODE.mode!=="oubli"&&CODE.cacheA&&Date.now()-CODE.cacheA>CODE_VEILLE){ codeOuvrir("ouvrir"); codeBio(); } });
 function codeCarteHTML(){ const on=!!codeLire();
   return `<div class="card"><h2>🔒 Code à l'ouverture</h2>
     <div class="muted" style="font-size:12.5px;margin-bottom:10px">${on?"✅ <b>Un code protège l'app sur cet appareil.</b> Il est demandé à l'ouverture, et au retour après 5 minutes d'absence.":"Un code à 4 chiffres, demandé à l'ouverture de l'app, pour que personne ne voie tes comptes en prenant ton téléphone ou ton Mac."}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">${on?`<button class="btn ghost sm" style="width:auto" onclick="codeOuvrir('actuel-changer')">✏️ Changer le code</button><button class="btn ghost sm" style="width:auto" onclick="codeOuvrir('actuel-retirer')">🔓 Retirer le code</button>`:`<button class="btn sm" style="width:auto" onclick="codeOuvrir('nouveau1')">🔒 Choisir un code</button>`}</div>
+    ${on&&bioApp()?`<label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13.5px;font-weight:650;cursor:pointer"><input type="checkbox" ${bioActif()?"checked":""} onchange="bioRegler(this.checked)" style="width:auto;margin:0"> 🙂 Ouvrir avec ${bioNom()}</label>
+      <div class="muted" style="font-size:11.5px;margin-top:3px">Plus besoin de taper le code. Il reste demandé si ${bioNom()} ne te reconnaît pas.</div>`:""}
     <div class="muted" style="font-size:11.5px;margin-top:9px">Le code est propre à chaque appareil : à régler une fois sur le téléphone, une fois sur le Mac. Oublié ? Le mot de passe de ton compte le retire. Il ferme la porte de l'app, sans chiffrer les données, et les widgets continuent d'afficher ton solde.</div></div>`; }
 async function boot(){
   /* 1) l'app s'affiche tout de suite avec les données locales — sans rien attendre du réseau */
   try{
     applyTheme();
-    try{ if(codeLire()) codeOuvrir("ouvrir"); }catch(e){ console.warn("Code :",e); }   /* avant le premier dessin : rien ne se voit derrière */
+    try{ if(codeLire()){ codeOuvrir("ouvrir"); setTimeout(codeBio,300); } }catch(e){ console.warn("Code :",e); }   /* avant le premier dessin : rien ne se voit derrière */
     loadLocal(); renderNav(); render();
     applyTheme();
     document.getElementById("btnSettings").onclick=()=>go("reglages");
