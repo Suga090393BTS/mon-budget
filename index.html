@@ -210,6 +210,18 @@ body.calc-ouverte .toast{bottom:calc(min(370px,55vh) + var(--navh,0px) + 14px)}
 .pli>summary .track{flex-basis:100%;height:6px;margin:0 0 0 19px;background:var(--surface-2);border-radius:999px;overflow:hidden}
 .pli>summary .track .fill{height:100%;border-radius:999px}
 .pli-c{padding:2px 0 8px 19px}
+/* Horaires › Mes heures : une capsule par mois (rangée qui défile sur le téléphone, qui passe à la ligne sur un grand écran) */
+.capsules{position:relative;display:flex;gap:8px;overflow-x:auto;padding:3px 3px 6px;margin:0 -3px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.capsules::-webkit-scrollbar{display:none}
+.capsule{flex:none;min-width:66px;font:inherit;color:var(--text);text-align:center;cursor:pointer;padding:8px 13px;border-radius:16px;
+  border:1px solid var(--liseret);background:var(--surface-2);box-shadow:var(--shadow-s);-webkit-tap-highlight-color:transparent}
+.capsule b{display:block;font-size:13.5px;font-weight:800}
+.capsule span{display:block;font-size:12.5px;color:var(--muted);font-weight:650;margin-top:1px}
+.capsule.on{background:var(--surface-solid);color:var(--accent-ink);box-shadow:0 0 0 2px var(--accent)}
+.capsule.on span{color:var(--accent-ink)}
+select.capsule{font-size:13px;font-weight:700;width:auto;max-width:120px;-webkit-appearance:none;appearance:none}
+@media(min-width:880px){ .capsules{flex-wrap:wrap;overflow:visible} }
+.jour-trouve{padding:9px 10px;margin:5px 2px;border-radius:12px;background:var(--accent-soft);box-shadow:0 0 0 2px var(--accent)}
 .pli.sous>summary{font-size:13px;border-bottom-style:dashed}
 .lg{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
 .lg .g{min-width:0;overflow-wrap:anywhere} .lg .d{text-align:right;white-space:nowrap}
@@ -453,7 +465,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v70 · 09/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v71 · 14/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1405,6 +1417,7 @@ function render(){
   if(UI.tab==="avenir") bindAvenir();
   if(UI.tab==="compteur") recalcCaisse();
   if(UI.tab==="ia") drawNet("netBars");
+  if(UI.tab==="horaires") apresHoraires();
   majBqDots();
   majWidgets();
 }
@@ -4581,6 +4594,8 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [71,"14/12","📊 Mes heures, mois par mois","Fini de descendre : dans Mes heures, une capsule par mois. Touche-la pour voir ce mois seulement, avec ses semaines repliées. Et « Aller à un jour » t'amène droit au jour que tu cherches.","Horaires → 📊 Mes heures","horaires"],
+  [71,"14/12","🕐 Widget « Mes heures »","Un nouveau widget pour l'iPhone et le Mac : tes heures de travail du jour (début, fin, total). Le moyen montre aussi les jours suivants, le grand toute la semaine. Il faut d'abord réinstaller l'app, puis l'ajouter à l'écran d'accueil.","Écran d'accueil → Ajouter un widget → Budget",""],
   [70,"09/12","🫴 On va me le rembourser ?","Un achat fait pour ton travail ou pour quelqu'un : à la Saisie d'une dépense, réponds « Oui » et dis par qui. Il est noté dans « On me doit » et ne compte dans aucune enveloppe. Quand on te rembourse, note une Entrée : l'app le reconnaît.","Saisie → ↓ Dépense","saisie"],
   [69,"07/12","💶 Le plan du jour de paye","Quand ta paye arrive, le tableau de bord te propose un plan : les paiements prévus, l'épargne à virer, la part de tes enveloppes à l'année, et ce qui reste pour vivre par jour.","Tableau de bord → 💶 Le plan de paye","planpaye"],
   [69,"07/12","↪️ Report d'une enveloppe","Coche « report » sur une enveloppe : ce que tu n'as pas dépensé s'ajoute au mois suivant, un dépassement s'en retire.","Budget → Enveloppes","budget"],
@@ -4983,6 +4998,99 @@ function viewReleve(){
   </div>
   <div class="card">${feuille}</div>`;
 }
+/* ---------- MES HEURES (v71) : un mois à la fois, au lieu d'une longue page à faire défiler ----------
+   En haut, une capsule par mois de paie (recapPaie : semaines entières) ; toucher une capsule montre ce mois seulement :
+   ses chiffres, puis ses semaines repliées, une seule ouverte à la fois. « Aller à un jour » choisit le mois et la semaine
+   du jour demandé, l'ouvre et met le jour en évidence. État dans UI (rien dans les données) :
+   UI.heuresMois = "AAAA-MM", UI.heuresJour = le jour cherché, UI.heuresSem = le lundi de la semaine ouverte ("" : aucune). */
+const MOIS_ABR=["janv.","févr.","mars","avril","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+function hCourt(h){ const t=fmtH(h); return t.slice(-3)==="h00"?t.slice(0,-2):t; }   /* 132h00 → 132h */
+function capsuleNom(ym){ const m=MOIS_ABR[+ym.slice(5)-1]; return m[0].toUpperCase()+m.slice(1)+(ym.slice(0,4)===todayISO().slice(0,4)?"":" "+ym.slice(2,4)); }
+/* le mois de paie d'un jour : celui dont la période (periodeDe, réglable dans le relevé) contient ce jour */
+function moisDuJour(iso){ const ym=moisDeSemaine(weekKey(iso)), suivant=addDays(ym+"-28",7).slice(0,7);
+  return [ym,iso.slice(0,7),moisPrecedent(ym),suivant].find(c=>{ const p=periodeDe(c); return p.du<=iso&&iso<=p.au; })||ym; }
+function setHeuresMois(ym){ UI.heuresMois=ym; UI.heuresJour=""; UI.heuresSem=undefined; render(); }
+function allerJour(v){
+  if(!v){ UI.heuresJour=""; render(); return; }
+  const iso=dateNorm(v); if(!iso){ toast("Date non comprise : tape par exemple 6/12"); return; }
+  UI.heuresJour=iso; UI.heuresMois=moisDuJour(iso); UI.heuresSem=weekKey(iso); UI.heuresVers=1; render(); }
+/* une seule semaine ouverte : en ouvrir une referme les autres, sans redessiner l'écran */
+function semPlier(el){ const s=el.dataset.s;
+  if(el.open){ UI.heuresSem=s; el.parentNode.querySelectorAll("details[open]").forEach(d=>{ if(d!==el) d.open=false; }); }
+  else if(UI.heuresSem===s) UI.heuresSem=""; }
+/* après l'affichage : la capsule choisie au milieu de sa rangée, et le jour cherché au milieu de l'écran */
+function apresHoraires(){ const c=document.querySelector(".capsule.on"), r=c&&c.parentNode;
+  if(r&&r.scrollWidth>r.clientWidth) r.scrollLeft=Math.max(0,c.offsetLeft-(r.clientWidth-c.offsetWidth)/2);
+  if(UI.heuresVers){ UI.heuresVers=0; const j=document.getElementById("jourTrouve"); if(j) j.scrollIntoView({behavior:"smooth",block:"center"}); } }
+function heuresVueHTML(list,prevu,contrat){
+  const RP=recapPaie(), today=todayISO(), jour=UI.heuresJour||"";
+  if(!RP.length&&!jour) return '<div class="card"><div class="empty">Aucune journée enregistrée. Ajoute-en une dans l\'onglet 🗓️ Semaine.</div></div>';
+  let ym=UI.heuresMois;
+  if(!ym||(!jour&&!RP.some(r=>r.ym===ym))) ym=(RP.find(r=>r.per.du<=today&&today<=r.per.au)||RP[0]||{}).ym||moisDuJour(jour||today);
+  const r=RP.find(x=>x.ym===ym), per=r?r.per:periodeDe(ym);
+
+  /* ---- les capsules : les 12 derniers mois ; les plus anciens dans une liste ---- */
+  const proches=RP.slice(0,12), anciens=RP.slice(12);
+  const capsules=proches.map(x=>`<button class="capsule${x.ym===ym?" on":""}" onclick="setHeuresMois('${x.ym}')" title="${moisLong(x.ym)}"><b>${capsuleNom(x.ym)}</b><span>${hCourt(x.fait+x.cours)}</span></button>`).join("")
+    +(anciens.length?`<select class="capsule${anciens.some(x=>x.ym===ym)?" on":""}" aria-label="Mois plus anciens" onchange="if(this.value)setHeuresMois(this.value)"><option value="">Avant…</option>${anciens.map(x=>`<option value="${x.ym}" ${x.ym===ym?"selected":""}>${moisLong(x.ym)} · ${hCourt(x.fait+x.cours)}</option>`).join("")}</select>`:"");
+  const hautHTML=`<div class="card" style="padding:14px 16px">
+    ${RP.length?`<div class="capsules" role="group" aria-label="Choisir un mois">${capsules}</div>`:""}
+    <div style="display:flex;align-items:flex-end;gap:10px${RP.length?";margin-top:10px":""}">
+      <div class="field" style="margin:0;flex:1;max-width:260px"><label for="hJour">🔎 Aller à un jour</label><input type="date" id="hJour" value="${jour}" onchange="allerJour(this.value)"></div>
+      ${jour?`<button class="btn ghost sm" style="margin-bottom:3px" onclick="allerJour('')">✕ Effacer</button>`:""}
+    </div></div>`;
+
+  /* ---- les semaines du mois, la plus récente en haut ; celles sans heure ne sont pas listées (sauf celle du jour cherché) ---- */
+  const semJour=jour?weekKey(jour):"";
+  const sems=semainesDe(per.du,per.au).filter(s=>s.tot>0.005||s.lundi===semJour);
+  if(semJour&&!sems.some(s=>s.lundi===semJour)) sems.push(semainesDe(semJour,addDays(semJour,6))[0]);   /* période réglée à la main qui ne couvre pas ce jour */
+  sems.sort((a,b)=>b.lundi.localeCompare(a.lundi));
+  let ouverte=UI.heuresSem;
+  if(ouverte===undefined) ouverte=(sems.find(s=>s.lundi<=today&&today<=s.dimanche)||sems[0]||{}).lundi||"";
+  let trouve=false;
+  const ligneVide=iso=>{ const vac=vacOf(iso);
+    return `<div id="jourTrouve" class="jour-trouve" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div style="flex:1;min-width:150px"><div style="font-weight:700;text-transform:capitalize">${jourNom(iso)} ${frDate(iso).slice(0,5)}</div>
+        <div class="muted" style="font-size:11.5px">${vac?"🏖️ congés posés"+(vac.note?" · "+escH(vac.note):""):"Aucune heure notée ce jour-là."}</div></div>
+      <button class="btn ghost sm" onclick="planAdd('${iso}')">➕ Saisir ce jour</button></div>`; };
+  const semsHTML=sems.map(s=>{
+    const es=list.filter(x=>x.date>=s.lundi&&x.date<=s.dimanche).sort((a,b)=>b.date.localeCompare(a.date)||(a.debut||"").localeCompare(b.debut||""));
+    let rows="", videMis=!(s.lundi===semJour&&!es.some(x=>x.date===jour));
+    es.forEach(x=>{ const h=hoursOf(x), d=h-prevu, ici=x.date===jour;
+      if(!videMis&&x.date<jour){ rows+=ligneVide(jour); videMis=true; }
+      rows+=`<div ${ici&&!trouve?'id="jourTrouve" ':''}class="${ici?'jour-trouve':''}" style="display:flex;align-items:center;gap:10px;${ici?'':'padding:8px 2px;border-bottom:1px solid var(--line)'}">
+        <span style="width:9px;height:9px;border-radius:50%;background:${hColor(h)};flex:none"></span>
+        <div style="flex:1"><div style="font-weight:700;text-transform:capitalize">${jourNom(x.date)} ${frDate(x.date).slice(0,5)}${x.remplacement?' <span class="tag" style="background:var(--accent);color:#fff;font-size:9.5px">🔁 remplacement</span>':''}</div>
+          <div class="muted" style="font-size:11.5px">${x.debut}–${x.fin}${x.pause?` · coupure ${x.pause} min`:''}${x.note?' · '+escH(x.note):''}</div></div>
+        <div style="text-align:right"><div style="font-weight:800">${fmtH(h)}</div><div style="font-size:11px;color:${d>=0?'var(--pos)':'var(--neg)'}">${d>=0?'+':''}${fmtH(d)}</div></div>
+        <button class="del" onclick="horEdit('${x.id}')">✏️</button><button class="del" onclick="delHoraire('${x.id}')">🗑️</button></div>`;
+      if(ici) trouve=true; });
+    if(!videMis) rows+=ligneVide(jour);
+    return `<details class="pli" data-s="${s.lundi}"${s.lundi===ouverte?" open":""} ontoggle="semPlier(this)"><summary><span class="tot"><span><b>Semaine du ${frDate(s.lundi).slice(0,5)}</b></span><span>${fmtH(s.tot)} ${semEcartHTML(s.lundi,s.tot,contrat)}</span></span><span class="chev">▸</span></summary><div class="pli-c" style="padding-left:0">${rows}</div></details>`;
+  }).join("");
+
+  /* ---- les chiffres du mois : toutes les heures notées ; « Dû » et « Écart » sur les semaines finies seulement ---- */
+  const nSem=n=>String(Math.round(n*10)/10).replace(".",",")+" semaine"+(n>=2?"s":"");
+  let chiffres="";
+  if(r){ const diff=r.fait-r.du, rien=r.finies-r.vides<0.005;
+    const sous=(r.finie?nSem(r.nb):`En cours : ${nSem(r.finies)} finie${r.finies>=2?"s":""} sur ${String(Math.round(r.nb*10)/10).replace(".",",")}`)
+      +(r.vides>0.005?` · ${nSem(r.vides)} sans heures`:"")+(r.cours>0.005?` · ${fmtH(r.cours)} pas encore comptées dans l'écart (semaine en cours ou à venir)`:"");
+    chiffres=`<div class="grid kpis" style="margin-bottom:9px">
+      <div class="kpi"><div class="lbl">Heures du mois</div><div class="val">${fmtH(r.fait+r.cours)}</div></div>
+      <div class="kpi"><div class="lbl">Dû</div><div class="val" style="color:var(--muted)">${rien?"—":fmtH(r.du)}</div></div>
+      <div class="kpi"><div class="lbl">Écart</div><div class="val ${rien?"":diff>=-0.005?"pos":"neg"}">${rien?"—":(diff>=-0.005?"+":"")+fmtH(Math.abs(diff)<0.005?0:diff)}</div></div></div>
+      <div class="muted" style="font-size:12px;margin-bottom:8px">${sous}.</div>`; }
+  else chiffres=`<div class="muted" style="font-size:13px;margin-bottom:8px">Aucune heure notée ce mois-là.</div>`;
+  const aide=`<div class="muted" style="font-size:11.5px;padding-top:6px">Compté en <b>semaines entières</b> (lundi → dimanche), comme ta paie et ton relevé : un mois, c'est 4 ou 5 semaines. « Dû » = ${contrat}h × le nombre de semaines finies. La semaine en cours n'est pas encore comptée.</div>
+      <div class="muted" style="font-size:11.5px;margin-top:5px">Les <b>${fmtH(prevuMois())}</b> de ta fiche de paie (${contrat}h × 52 ÷ 12) sont une moyenne sur l'année : tu ne les fais jamais dans un mois précis. Contrat modifiable plus bas.</div>`;
+  const moisHTML=`<div class="card"><h2 style="margin-bottom:4px"><span style="text-transform:capitalize">📊 ${moisLong(ym)}</span> <span class="tag">contrat ${contrat}h/sem</span></h2>
+    <div class="muted" style="font-size:12px;margin-bottom:12px">du ${frDate(per.du).slice(0,5)} au ${frDate(per.au).slice(0,5)}</div>
+    ${chiffres}
+    ${semsHTML}
+    ${pli("hor-aide",`<span class="tot"><span class="muted" style="font-size:12.5px">ℹ️ Comment c'est compté</span></span>`,aide,"sous")}
+  </div>`;
+  return hautHTML+moisHTML;
+}
 function viewHoraires(){
   const e=UI.horEdit||{}; const prevu=prevuJour(), contrat=contratHebdo();
   const list=(DB.horaires||[]).slice().sort((a,b)=>(b.date||"").localeCompare(a.date||""));
@@ -5024,28 +5132,6 @@ function viewHoraires(){
     <div class="muted" style="font-size:11px;margin-top:8px">Touche un jour pour le saisir. Le détail de chaque journée est dans l'onglet 📊 Mes heures.</div>
   </div>`;
 
-  /* ---------- TABLEAU RÉCAP PAR MOIS : par période de paie, en semaines entières (recapPaie) ---------- */
-  const RP=recapPaie(), nSem=n=>String(Math.round(n*10)/10).replace(".",",")+" semaine"+(n>=2?"s":"");
-  const moisRows=RP.map(r=>{ const diff=r.fait-r.du, mp=r.ym.split("-"), rien=r.finies-r.vides<0.005;
-    const sous=(r.finie?nSem(r.nb):`en cours · ${nSem(r.finies)} finie${r.finies>=2?"s":""} sur ${String(Math.round(r.nb*10)/10).replace(".",",")}`)
-      +(r.vides>0.005?` · ${nSem(r.vides)} sans heures`:"")+(r.cours>0.005?` · ${fmtH(r.cours)} pas encore comptées`:"");
-    return `<tr style="border-bottom:1px solid var(--line)">
-      <td style="padding:9px 4px"><span style="text-transform:capitalize;font-weight:700">${MOISNOM[+mp[1]-1]} ${mp[0]}</span><div class="muted" style="font-size:11px">${sous}<br>du ${frDate(r.per.du).slice(0,5)} au ${frDate(r.per.au).slice(0,5)}</div></td>
-      <td style="padding:9px 4px;text-align:right;font-weight:800">${rien?"—":fmtH(r.fait)}</td>
-      <td style="padding:9px 4px;text-align:right;color:var(--muted)">${rien?"—":fmtH(r.du)}</td>
-      <td style="padding:9px 4px;text-align:right;font-weight:700;color:${diff>=-0.005?'var(--pos)':'var(--neg)'}">${rien?"—":(diff>=-0.005?'+':'')+fmtH(Math.abs(diff)<0.005?0:diff)}</td></tr>`;}).join("");
-  const tableauHTML=`<div class="card"><h2>📊 Récap par mois <span class="tag">contrat ${contrat}h/sem</span></h2>
-    ${RP.length?`<table style="width:100%;border-collapse:collapse;font-size:13.5px">
-      <tr style="border-bottom:2px solid var(--line)"><th style="text-align:left;padding:6px 4px;font-size:11px;color:var(--muted)">Mois</th>
-      <th style="text-align:right;padding:6px 4px;font-size:11px;color:var(--muted)">Effectué</th>
-      <th style="text-align:right;padding:6px 4px;font-size:11px;color:var(--muted)">Dû</th>
-      <th style="text-align:right;padding:6px 4px;font-size:11px;color:var(--muted)">Écart</th></tr>
-      ${moisRows}</table>
-      <div class="muted" style="font-size:11.5px;margin-top:9px">Compté en <b>semaines entières</b> (lundi → dimanche), comme ta paie et ton relevé : un mois, c'est 4 ou 5 semaines. « Dû » = ${contrat}h × le nombre de semaines finies. La semaine en cours n'est pas encore comptée.</div>
-      <div class="muted" style="font-size:11.5px;margin-top:5px">Les <b>${fmtH(prevuMois())}</b> de ta fiche de paie (${contrat}h × 52 ÷ 12) sont une moyenne sur l'année : tu ne les fais jamais dans un mois précis. Contrat modifiable ci-dessous.</div>`
-      :`<div class="empty">Saisis des journées pour voir ton récap mensuel.</div>`}
-  </div>`;
-
   /* ---------- REMPLACEMENTS (heures en plus) ---------- */
   const rempls=list.filter(x=>x.remplacement);
   const remplTot=rempls.reduce((s,x)=>s+hoursOf(x),0);
@@ -5057,9 +5143,9 @@ function viewHoraires(){
       <div style="flex:1"><div style="font-weight:700;text-transform:capitalize">${jourNom(x.date)} ${frDate(x.date)}</div>
         <div class="muted" style="font-size:11.5px">${x.debut}–${x.fin}${x.note?' · '+x.note:''}</div></div>
       <div style="text-align:right"><div style="font-weight:800">${fmtH(h)}</div>${plus>0?`<div style="font-size:11px;color:var(--pos)">+${fmtH(plus)} en plus</div>`:''}</div></div>`;}).join("");
-  const remplHTML=rempls.length?`<div class="card"><h2>🔁 Remplacements <span style="margin-left:auto;font-size:13px">${fmtH(remplTot)}${remplPlus>0?` · <span style="color:var(--pos)">+${fmtH(remplPlus)} en plus</span>`:''}</span></h2>
-    <div class="muted" style="font-size:12px;margin-bottom:10px">${rempls.length} journée${rempls.length>1?'s':''} de remplacement${remplMois>0?` · ${fmtH(remplMois)} ce mois-ci`:''}. « En plus » = heures au-delà de ta référence de ${fmtH(prevu)}/jour.</div>
-    ${remplRows}${rempls.length>12?`<div class="muted" style="font-size:11px;margin-top:8px">… et ${rempls.length-12} autre${rempls.length-12>1?'s':''}.</div>`:''}</div>`:'';
+  const remplHTML=rempls.length?`<div class="card" style="padding-top:9px;padding-bottom:9px">${pli("hor-rempl",`<span class="tot"><span style="font-weight:800">🔁 Remplacements</span><span style="font-size:13px;font-weight:700">${fmtH(remplTot)}${remplPlus>0?` · <span style="color:var(--pos)">+${fmtH(remplPlus)} en plus</span>`:''}</span></span>`,
+    `<div class="muted" style="font-size:12px;margin:6px 0 10px">${rempls.length} journée${rempls.length>1?'s':''} de remplacement${remplMois>0?` · ${fmtH(remplMois)} ce mois-ci`:''}. « En plus » = heures au-delà de ta référence de ${fmtH(prevu)}/jour.</div>
+    ${remplRows}${rempls.length>12?`<div class="muted" style="font-size:11px;margin-top:8px">… et ${rempls.length-12} autre${rempls.length-12>1?'s':''}.</div>`:''}`)}</div>`:'';
 
   /* ---------- VACANCES (congés posés) ---------- */
   const ve=UI.vacEdit||{}; const vacEditing=!!(UI.vacEdit&&UI.vacEdit.id);
@@ -5106,20 +5192,6 @@ function viewHoraires(){
     </div>
   </div>`;
 
-  /* ---------- DÉTAIL PAR SEMAINE ---------- */
-  const byWeek={}; list.forEach(x=>{(byWeek[weekKey(x.date)]=byWeek[weekKey(x.date)]||[]).push(x);});
-  const weeks=Object.keys(byWeek).sort((a,b)=>b.localeCompare(a)).slice(0,10);
-  const weeksHTML=weeks.map(w=>{ const es=byWeek[w]; const tot=es.reduce((s,x)=>s+hoursOf(x),0); const diff=tot-contrat;
-    const rows=es.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>{const h=hoursOf(x),d=h-prevu;
-      return `<div style="display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)">
-        <span style="width:9px;height:9px;border-radius:50%;background:${hColor(h)};flex:none"></span>
-        <div style="flex:1"><div style="font-weight:700;text-transform:capitalize">${jourNom(x.date)} ${frDate(x.date)}${x.remplacement?' <span class="tag" style="background:var(--accent);color:#fff;font-size:9.5px">🔁 remplacement</span>':''}</div>
-          <div class="muted" style="font-size:11.5px">${x.debut}–${x.fin}${x.pause?` · coupure ${x.pause} min`:''}${x.note?' · '+x.note:''}</div></div>
-        <div style="text-align:right"><div style="font-weight:800">${fmtH(h)}</div><div style="font-size:11px;color:${d>=0?'var(--pos)':'var(--neg)'}">${d>=0?'+':''}${fmtH(d)}</div></div>
-        <button class="del" onclick="horEdit('${x.id}')">✏️</button><button class="del" onclick="delHoraire('${x.id}')">🗑️</button></div>`;}).join("");
-    const wp=w.split("-"); return `<div class="card"><h2>Semaine du ${wp[2]}/${wp[1]} <span style="margin-left:auto;font-size:13px">${fmtH(tot)} ${semEcartHTML(w,tot,contrat)}</span></h2>${rows}</div>`;
-  }).join("");
-
   /* ---------- MON CONTRAT (sorti du formulaire : on le règle une fois) ---------- */
   const contratHTML=`<div class="card"><h2>⚙️ Mon contrat</h2>
     <div class="row2" style="align-items:end">
@@ -5135,10 +5207,7 @@ function viewHoraires(){
   <div class="soustabs no-print">${HT.map(([k,i,l])=>`<button class="${ht===k?'on':''}" onclick="setHorTab('${k}')"><span class="ic">${i}</span>${l}</button>`).join("")}</div>`;
   if(ht==="releve") return head+viewReleve();
   if(ht==="conges") return head+vacHTML;
-  if(ht==="heures") return head+tableauHTML
-    +(weeksHTML?`<div class="muted" style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin:4px 4px 10px">Détail des ${weeks.length} dernières semaines</div>${weeksHTML}`
-      :'<div class="card"><div class="empty">Aucune journée enregistrée. Ajoute-en une dans l\'onglet 🗓️ Semaine.</div></div>')
-    +remplHTML+contratHTML;
+  if(ht==="heures") return head+heuresVueHTML(list,prevu,contrat)+remplHTML+contratHTML;
 
   /* ht === "semaine" : les compteurs, le semainier et la saisie d'une journée */
   return `${head}
@@ -5720,9 +5789,10 @@ function rappelsCarteHTML(){ const on=pref("rappels"), L=on?rappelsPaiements():[
     <div class="muted" style="font-size:12px;margin-top:9px">${on?(L.length?`🗓️ ${L.length} rappel${L.length>1?"s":""} à venir, le prochain le <b>${frDate(L[0].date).slice(0,5)}</b> : ${escH(L[0].titre.replace("📌 ",""))}.`:"Aucun paiement à venir à rappeler pour l'instant."):"Un seul rappel par jour, qui regroupe les paiements du même jour."}
       ${ici?"":"<br>📱 Les rappels arrivent par l'<b>app Budget de l'iPhone</b>, pas dans un navigateur ni sur le Mac. Ce réglage est partagé : l'iPhone le suit dès que tu y ouvres l'app."}</div></div>`; }
 /* ===================== WIDGETS DE L'APP iPHONE ET MAC ===================== */
-/* Dans l'app Budget de l'iPhone et du Mac (projet CL/IPHONE), window.AppWidget existe : ses widgets « Mon solde » et
-   « À venir » reçoivent le haut du tableau de bord et les paiements prévus. Dans le navigateur, rien n'est calculé.
-   Les widgets passent seuls au jour suivant pendant 15 jours : ils reçoivent les paiements jusqu'à l'horizon + 15 jours.
+/* Dans l'app Budget de l'iPhone et du Mac (projet CL/IPHONE), window.AppWidget existe : ses widgets « Mon solde »,
+   « À venir » et « Mes heures » (v71) reçoivent le haut du tableau de bord, les paiements prévus et les horaires.
+   Dans le navigateur, rien n'est calculé. Les widgets passent seuls au jour suivant pendant 15 jours : ils reçoivent
+   les paiements jusqu'à l'horizon + 15 jours, et les horaires jusqu'à aujourd'hui + 21 jours.
    Détail : docs/app-iphone-et-mac.md. */
 var widgetsT=null;   /* var : save() ou render() peuvent passer avant cette ligne */
 function majWidgets(){
@@ -5737,6 +5807,20 @@ function envoyerWidgets(){
 /* l'app passe en arrière-plan : ce qui attendait part tout de suite */
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"&&widgetsT){ clearTimeout(widgetsT); envoyerWidgets(); } });
 function isoDans(jours){ const d=new Date(); d.setDate(d.getDate()+jours); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+/* 🕐 « Mes heures » : un jour par ligne, du lundi de cette semaine à aujourd'hui + 21 jours (15 jours d'avance, et la
+   semaine du dernier jour en entier pour son total). Chaque jour porte ses plages telles que le semainier les montre
+   (DB.horaires, par heure de début), ses minutes travaillées (hoursOf : coupure retirée, nuit comprise), et s'il tombe
+   dans des congés posés ou un jour férié. Un jour sans plage : repos, ou rien de noté. */
+function heuresWidgets(){
+  const du=weekKey(todayISO()), au=isoDans(21), parJour={};
+  (DB.horaires||[]).forEach(x=>{ if(x&&x.date>=du&&x.date<=au&&toMin(x.debut)!=null&&toMin(x.fin)!=null) (parJour[x.date]=parJour[x.date]||[]).push(x); });
+  const jours=[];
+  for(let d=du; d<=au; d=addDays(d,1))
+    jours.push({date:d,conge:!!vacOf(d),ferie:estFerie(d),
+      plages:(parJour[d]||[]).sort((a,b)=>toMin(a.debut)-toMin(b.debut)).map(x=>({debut:x.debut,fin:x.fin,
+        minutes:Math.round(hoursOf(x)*60),pause:Math.max(0,parseInt(x.pause)||0),remplacement:!!x.remplacement}))});
+  return {contrat:contratHebdo(),jours};
+}
 function donneesWidgets(){
   const bal=computeBalances(), jours=Math.max(1,Math.round(Number(pref("tdbJours"))||30)), fin=isoDans(jours+15);
   const nomCompte=id=>{ const a=acct(id); return a?(a.emoji?a.emoji+" ":"")+a.name:(id||""); };
@@ -5750,7 +5834,7 @@ function donneesWidgets(){
   return {version:1,jour:todayISO(),
     solde:{disponible:disponible(bal),comptesDispo:comptesDispo().map(a=>a.name||""),
       patrimoine:DB.accounts.filter(a=>a.active).reduce((s,a)=>s+(bal[a.id]||0),0),comptes},
-    avenir:{jours,liste}};
+    avenir:{jours,liste},heures:heuresWidgets()};
 }
 /* ===================== CODE À L'OUVERTURE ===================== */
 /* Un code à 4 chiffres demandé à l'ouverture, et au retour après CODE_VEILLE passées en arrière-plan. Propre à l'appareil :
