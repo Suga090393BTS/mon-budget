@@ -453,7 +453,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v69 · 07/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v70 · 09/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -1162,7 +1162,7 @@ const Categoriseur = {
     const out=[], seen={};
     const push=(cat,sub,src,score)=>{ if(!cat||!catObj(cat)) return; const k=cat+"/"+(sub||""); if(seen[k]){ seen[k].score=Math.max(seen[k].score,score); return; } seen[k]={cat,sub:sub||"",src,score}; out.push(seen[k]); };
     const exact={}, partiel={};
-    DB.transactions.forEach(t=>{ if(t.type==="transfer"||!t.categorie||partAjoutee(t)) return; const tn=(t.note||"").trim().toLowerCase(); if(!tn) return;
+    DB.transactions.forEach(t=>{ if(t.type==="transfer"||!t.categorie||partAjoutee(t)||t.avance) return; const tn=(t.note||"").trim().toLowerCase(); if(!tn) return;
       const k=t.categorie+"/"+(t.sousCategorie||"");
       if(tn===n) exact[k]=(exact[k]||0)+1; else if(tn.includes(n)||n.includes(tn)) partiel[k]=(partiel[k]||0)+1; });
     Object.keys(exact).forEach(k=>{ const i=k.indexOf("/"); push(k.slice(0,i),k.slice(i+1),exact[k]+"× pour ce libellé",1000+exact[k]); });
@@ -1858,6 +1858,7 @@ function setType(t){
     montant: g('fMontant')?(Math.abs(lireMontant(g('fMontant')))||undefined):(cur.montant?Math.abs(cur.montant):undefined) };
   if(g('fObs')!==undefined) draft.observation=g('fObs'); else if(cur.observation) draft.observation=cur.observation;
   if(cur.dette) draft.dette=cur.dette; if(cur.periode) draft.periode=cur.periode;   /* changer de type ne détache pas l'opération de sa dette ni de sa période */
+  if(cur.avance) draft.avance=true;
   if(g('fCat')!==undefined){ draft.categorie=g('fCat'); draft.sousCategorie=g('fSub'); draft.compte=g('fCompte'); draft.moyen=g('fMoyen'); }
   if(draft.sousCategorie==="__new__") draft.sousCategorie="";
   if(t==='dep'&&catGenre(draft.categorie)==='paye'){ const o=cur.id&&DB.transactions.find(x=>x.id===cur.id);
@@ -1881,7 +1882,7 @@ function envEtat(cat,sub,date,montant,sansId){ const c=catObj(cat), mo=monthOf(d
   return out; }
 function envHint(){ const h=document.getElementById("envHint"), cs=document.getElementById("fCat"); if(!h) return;
   const cache=()=>{ h.style.display="none"; h.innerHTML=""; };
-  if(!cs||UI.type!=="dep") return cache();
+  if(!cs||UI.type!=="dep"||aRembOui()) return cache();   /* 🫴 on va me le rembourser : l'achat ne pèsera sur aucune enveloppe */
   const date=(document.getElementById("fDate")||{}).value||todayISO(), m=Math.abs(lireMontant((document.getElementById("fMontant")||{}).value))||0;
   const sub=(document.getElementById("fSub")||{}).value||"", L=envEtat(cs.value,sub==="__new__"?"":sub,date,m,UI.edit&&UI.edit.id);
   if(!L.length) return cache();
@@ -1914,7 +1915,7 @@ function catHint(){ const h=document.getElementById("catHint"), cs=document.getE
 /* les questions de la Saisie ne se posent que sur de l'Argent (dépense ou entrée) pas encore rattaché à une dette */
 function saisieArgentLibre(){ const cs=document.getElementById("fCat");
   return !!(cs&&(UI.type==="dep"||UI.type==="ent")&&catGenre(cs.value)==="argent"&&!(UI.edit&&UI.edit.dette)); }
-function saisieQuestionsRaz(){ UI.aRendre=null; UI.rembDette=null; UI.rembAnnule=false; UI.rembRaison=""; }   /* réponses oubliées : autre page, autre opération, enregistrée */
+function saisieQuestionsRaz(){ UI.aRendre=null; UI.rembDette=null; UI.rembAnnule=false; UI.rembRaison=""; UI.aRemb=null; UI.aRembPers=""; }   /* réponses oubliées : autre page, autre opération, enregistrée */
 /* un prêt à cette personne : d'abord « elle te rend ? », et « Je dois le rendre ? » seulement si non (L : rembDettesDispo(), déjà calculée) */
 function aRendreVisible(L){ if(UI.type!=="ent"||!saisieArgentLibre()) return false;
   L=L||rembDettesDispo(); return !(L.length&&UI.rembDette!==false); }
@@ -1948,9 +1949,36 @@ function aRendreHTML(){ const v=UI.aRendre, p=aRendrePers(), ech=document.getEle
         <div class="field"><label>… ou en combien de mois</label><input id="fEchNb" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex : 6" onchange="dtMois(this.value,'fDate','fEch')"></div></div>
       <div class="muted" style="font-size:12px;margin-top:-6px">👤 La dette sera notée dans <b>À venir → 🤝 Dettes</b>, avec cette opération.</div>`
     :v===false?`<div class="muted" style="font-size:12px">🎁 Rien à rendre : il ira dans « Reçu sans avoir à rendre ».</div>`:""}</div>`; }
+/* 🫴 « On va me le rembourser ? » sur une DÉPENSE (v70) : un achat fait pour le travail, de l'argent avancé à quelqu'un.
+   Oui = le prêt « On me doit » est créé avec l'opération, comme par À venir → 🤝 Dettes (addDette, genre pret) ; le remboursement
+   se note ensuite par une Entrée d'Argent de la même personne (« … te rend de l'argent que tu lui as prêté ? »).
+   UI.aRemb : true = oui ; pas de réponse = non, sans fenêtre ni étape en plus. UI.aRembPers : « Par qui », quand la catégorie
+   n'est pas Argent (sinon c'est la personne choisie au-dessus). Jamais pour une opération déjà rattachée à une dette, et seulement
+   après « Non » quand la question « Ça rembourse ce que tu dois ? » se pose. */
+function aRembVisible(L){ const cs=document.getElementById("fCat");
+  if(UI.type!=="dep"||!cs||(UI.edit&&UI.edit.dette)||(cs.value&&catGenre(cs.value)==="paye")||!catArgent()) return false;
+  L=L||rembDettesDispo(); return !(L.length&&UI.rembDette!==false); }
+function aRembOui(L){ return UI.aRemb===true&&aRembVisible(L); }
+function aRembHTML(){ const oui=UI.aRemb===true, c=document.getElementById("fCat").value, argent=!!c&&catGenre(c)==="argent", p=argent?aRendrePers():"";
+  const ech=document.getElementById("fEch"), echV=ech?ech.value:"", qui=UI.aRembPers||"", P=personnesArgent();   /* la date tapée est gardée */
+  const quand=`<div class="field"><label>Avant le (facultatif)</label><input id="fEch" type="date" value="${escH(echV)}"></div>`;
+  return `<div class="field"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap${oui?";margin-bottom:10px":""}">
+      <label style="color:var(--text);font-size:13.5px;margin:0">🫴 ${p?escH(p)+" va me le rembourser ?":"On va me le rembourser ?"}</label>
+      <div class="seg" style="margin:0 0 0 auto;flex:1 1 104px;max-width:340px"><button type="button" class="${oui?"":"on-tr"}" onclick="setARemb(false)">Non</button><button type="button" class="${oui?"on-ent":""}" onclick="setARemb(true)">Oui</button></div></div>
+    ${!oui?"":argent?quand+`<div class="muted" style="font-size:12px;margin-top:-6px">🫴 Le prêt sera noté dans <b>À venir → 🤝 Dettes</b>, « On me doit », avec cette opération.</div>`
+      :`<div class="row2"><div class="field"><label>Par qui</label><select id="fRembPers" onchange="setARembPers(this.value)"><option value="">— Choisir —</option>${P.map(x=>`<option value="${escH(x)}" ${x===qui?"selected":""}>${escH(x)}</option>`).join("")}${qui&&P.indexOf(qui)<0?`<option value="${escH(qui)}" selected>${escH(qui)}</option>`:""}<option value="__new__">➕ Nouvelle personne…</option></select></div>${quand}</div>
+      <div class="muted" style="font-size:12px;margin-top:-6px">🫴 Ce sera noté dans <b>À venir → 🤝 Dettes</b>, « On me doit ». L'achat est rangé dans « ${escH(catArgent().name)} » : il ne compte pas dans ${c?`l'enveloppe « ${escH(c)} »`:"tes enveloppes"}.</div>`}</div>`; }
+function setARemb(v){ UI.aRemb=v?true:null; aRendreMaj(); envHint(); }
+/* « Par qui » : une personne de la catégorie Argent, ou une nouvelle (ajoutée à ses personnes, comme « ➕ Nouvelle personne… » plus haut) */
+async function setARembPers(v){ if(v!=="__new__"){ UI.aRembPers=v; return; }
+  const c=catArgent(), nom=((await demanderTexte("Qui va te rembourser ?\nUne personne, ou par exemple « Travail ».","",{oui:"Ajouter"})||"")+"").replace(/,/g," ").replace(/\s+/g," ").trim();   /* pas de virgule : elle sépare les personnes dans Réglages */
+  if(c&&nom){ const deja=personnesArgent().find(x=>x.toLowerCase()===nom.toLowerCase());
+    if(!deja){ c.subs=c.subs||[]; c.subs.push(nom); save(); toast("👤 "+nom+" ajouté(e)"); }
+    UI.aRembPers=deja||nom; }
+  aRendreMaj(); }   /* annulé : la personne d'avant est remise */
 /* redessine les questions (sans toucher au reste du formulaire) */
 function aRendreMaj(){ const box=document.getElementById("aRendre"); if(!box) return;
-  const L=rembDettesDispo(), html=rembDetteHTML(L)+(aRendreVisible(L)?aRendreHTML():"");
+  const L=rembDettesDispo(), html=rembDetteHTML(L)+(aRendreVisible(L)?aRendreHTML():"")+(aRembVisible(L)?aRembHTML():"");
   box.innerHTML=html; box.style.display=html?"":"none"; }
 function setARendre(v){ UI.aRendre=v; aRendreMaj(); }
 /* ✂️ Détacher, sur la page Modifier : l'opération n'est plus rattachée à sa dette (ex : un remboursement transformé en prêt par erreur
@@ -1989,9 +2017,9 @@ function libPool(){
   (DB.libelles||[]).forEach(l=>{ const txt=(l.txt||"").trim(); if(txt) map.set(txt.toLowerCase(),{txt,cat:l.cat||"",sub:l.sub||"",n:0,star:true}); });
   DB.transactions.slice().sort((a,b)=>(a.date||"").localeCompare(b.date||"")).forEach(t=>{
     if(t.type==="transfer"||partAjoutee(t)) return; const txt=(t.note||"").trim(); if(!txt) return; const k=txt.toLowerCase();   /* une part de ticket garde le libellé du magasin, pas sa catégorie habituelle */
-    const e=map.get(k);
-    if(e){ e.n++; if(!e.star&&t.categorie){ e.cat=t.categorie; e.sub=t.sousCategorie||""; } }
-    else map.set(k,{txt,cat:t.categorie||"",sub:t.sousCategorie||"",n:1,star:false});
+    const e=map.get(k), av=!!t.avance;   /* 🫴 un achat avancé (rangé en Argent) : le libellé du magasin garde sa catégorie habituelle */
+    if(e){ e.n++; if(!e.star&&t.categorie&&!av){ e.cat=t.categorie; e.sub=t.sousCategorie||""; } }
+    else map.set(k,{txt,cat:av?"":t.categorie||"",sub:av?"":t.sousCategorie||"",n:1,star:false});
   });
   return [...map.values()];
 }
@@ -2096,6 +2124,7 @@ async function saveTx(){
     sousCategorie:(document.getElementById("fSub").value==="__new__"?"":document.getElementById("fSub").value), compte:document.getElementById("fCompte").value,
     moyen:document.getElementById("fMoyen").value, observation:(document.getElementById("fObs")?document.getElementById("fObs").value.trim():""), periode:(UI.edit&&UI.edit.periode)||"" };
   if(dt) obj.dette=dt;
+  if(UI.edit&&UI.edit.avance&&catGenre(obj.categorie)==="argent") obj.avance=true;   /* 🫴 achat avancé : il le reste tant qu'il est rangé en Argent */
   const m=r2(Math.abs(mont)), pers=obj.sousCategorie, dest=eid?UI.retour:(dt?"avenir":null);
   let detail="", dette=null;   /* detail : ajouté au message « Opération ajoutée ✅ » */
   /* ↩️ de l'argent rendu à quelqu'un à qui je dois (ou rendu par quelqu'un à qui j'ai prêté) : ça rembourse une dette ? */
@@ -2104,6 +2133,7 @@ async function saveTx(){
   /* 🎁 le reste n'est annulé que si la case de CETTE dette est affichée et cochée au moment d'enregistrer (lu avant toute fenêtre :
      une dette choisie dans la fenêtre n'a jamais montré sa case, une réponse donnée pour une autre personne ou une autre dette ne compte pas) */
   const caseA=document.getElementById("fRembAnnule"), annuleVu=!!(rd&&caseA&&caseA.checked&&UI.rembAnnule===rd.id), raison=annuleVu?(UI.rembRaison||""):"";
+  const rembOui=aRembOui(LR);   /* 🫴 « On va me le rembourser ? » : seul un « Oui » affiché au moment d'enregistrer compte (lu avant toute fenêtre, lui aussi) */
   if(LR.length&&!rd&&UI.rembDette!==false&&!eid){ const d0=LR[0], dep=UI.type==="dep";   /* pas répondu (ou réponse pour une autre personne) */
     const oui=await demander(`${dep?`Ces ${eur(m)} remboursent ce que tu dois à ${pers} ?`:`${pers} te rend ces ${eur(m)} sur ce que tu lui as prêté ?`}\nOui : rattaché à « ${detteNom(d0)} » (reste ${eur(detteEtat(d0).reste)}), son reste baisse d'autant.${LR.length>1?"\nUne autre dette ? Ferme cette fenêtre et choisis-la dans le formulaire.":""}\nNon : ${dep?"rien n'est remboursé":"le prêt ne bouge pas"}.`,{oui:dep?"Oui, je rembourse":"Oui, on me rend",non:"Non"});
     if(oui==null) return;   /* fenêtre fermée : rien n'est enregistré */
@@ -2125,6 +2155,20 @@ async function saveTx(){
       if(ech&&ech<date){ toast("La date pour rendre est avant la date de l'opération"); return; }
       dette={id:uid(),genre:"dois",nom:obj.note||"",montant:m,date,echeance:ech,personne:pers,majLe:maintenantISO()};
       obj.dette=dette.id; detail=`🤝 ${eur(m)} à rendre à ${pers}`; } }
+  /* 🫴 une dépense qu'on va me rembourser : oui = le prêt « On me doit » est créé avec l'opération (même résultat que addDette).
+     Une dépense d'enveloppe est rangée en Argent, chez la personne : elle ne pèse sur aucune enveloppe (obj.avance : son libellé
+     n'apprend pas cette catégorie). Sans réponse : rien, c'est une dépense comme une autre. */
+  else if(rembOui){
+    const cat=catArgent(), argent=!!obj.categorie&&catGenre(obj.categorie)==="argent", selQ=document.getElementById("fRembPers");
+    const echEl=document.getElementById("fEch"), ech=echEl?echEl.value:"";
+    let qui=argent?pers:(selQ&&selQ.value!=="__new__"?selQ.value.trim():"");
+    if(!qui){ toast(argent?"Choisis la personne qui va te rembourser 👤":"Indique qui va te rembourser 👤"); return; }
+    if(ech&&ech<date){ toast("La date du remboursement est avant la date de l'opération"); return; }
+    if(!argent){ qui=personnesArgent().find(s=>s.toLowerCase()===qui.toLowerCase())||qui;   /* l'écriture de la liste */
+      if(!Array.isArray(cat.subs)) cat.subs=[]; if(cat.subs.indexOf(qui)<0) cat.subs.push(qui);
+      obj.categorie=cat.name; obj.sousCategorie=qui; obj.avance=true; }
+    dette={id:uid(),genre:"pret",nom:obj.note||"",montant:m,date,echeance:ech,personne:qui,majLe:maintenantISO()};
+    obj.dette=dette.id; detail=`🫴 ${eur(m)} à te faire rembourser par ${qui}`; }
   saisieQuestionsRaz();
   if(dette) DB.dettes.push(dette);
   commit(obj,eid,dest,detail);
@@ -2214,7 +2258,7 @@ function commit(obj,eid,dest,detail){
   toast(fait);
   detteSuitEmprunt(old,obj);   /* l'opération d'emprunt d'une dette corrigée : la dette suit (montant, date, personne) */
   /* apprentissage : ce libellé → cette catégorie (reproposé la prochaine fois) */
-  if(obj.type!=="transfer"&&obj.note&&obj.categorie&&!partAjoutee(obj)){ if(!DB.trained)DB.trained={}; DB.trained[obj.note.trim().toLowerCase()]=[obj.categorie,obj.sousCategorie||""]; }
+  if(obj.type!=="transfer"&&obj.note&&obj.categorie&&!partAjoutee(obj)&&!obj.avance){ if(!DB.trained)DB.trained={}; DB.trained[obj.note.trim().toLowerCase()]=[obj.categorie,obj.sousCategorie||""]; }
   /* Détail en billets/pièces : décomptes mis à jour tout seuls, ou recomptage à faire */
   const r=ajusterDecomptes(old,obj);
   if(r.auto.length) toast((eid?"Modifié":"Ajouté")+" ✅ · décompte de "+r.auto.map(acctName).join(" et ")+" mis à jour 💵");
@@ -2495,7 +2539,7 @@ function editTx(id){ const t=DB.transactions.find(x=>x.id===id); if(!t) return; 
 function dupTx(id){ const t=DB.transactions.find(x=>x.id===id); if(!t) return;
   const tr=t.type==="transfer", c={copie:true, date:todayISO(), montant:Math.abs(t.montant), note:t.note||""};
   if(tr){ c.type="transfer"; c.from=t.from; c.to=t.to; }
-  else { c.categorie=t.categorie; c.sousCategorie=t.sousCategorie; c.compte=resolveAccount(t); c.moyen=t.moyen; }
+  else { c.categorie=t.categorie; c.sousCategorie=t.sousCategorie; c.compte=resolveAccount(t); c.moyen=t.moyen; if(t.avance) c.avance=true; }
   UI.retour=UI.tab==="saisie"?UI.retour:UI.tab; UI.edit=c; saisieQuestionsRaz(); UI.type=tr?"tr":(t.montant<0?"dep":"ent"); UI.tab="saisie"; renderNav(); render(); window.scrollTo(0,0); }
 /* Supprimer une ligne isolée ne pose pas de question : elle part tout de suite et le toast propose « Annuler »
    pendant quelques secondes, même quand il faut recompter une caisse. « Annuler » remet l'opération telle quelle (avec son
@@ -4537,6 +4581,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [70,"09/12","🫴 On va me le rembourser ?","Un achat fait pour ton travail ou pour quelqu'un : à la Saisie d'une dépense, réponds « Oui » et dis par qui. Il est noté dans « On me doit » et ne compte dans aucune enveloppe. Quand on te rembourse, note une Entrée : l'app le reconnaît.","Saisie → ↓ Dépense","saisie"],
   [69,"07/12","💶 Le plan du jour de paye","Quand ta paye arrive, le tableau de bord te propose un plan : les paiements prévus, l'épargne à virer, la part de tes enveloppes à l'année, et ce qui reste pour vivre par jour.","Tableau de bord → 💶 Le plan de paye","planpaye"],
   [69,"07/12","↪️ Report d'une enveloppe","Coche « report » sur une enveloppe : ce que tu n'as pas dépensé s'ajoute au mois suivant, un dépassement s'en retire.","Budget → Enveloppes","budget"],
   [69,"07/12","👯 Paiements prévus en double","« À venir » signale le même montant prévu deux fois le même mois, pour supprimer celui en trop.","À venir → Paiements","avenir"],
