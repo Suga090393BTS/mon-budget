@@ -465,7 +465,7 @@ setTimeout(function(){
     <div>
       <!-- VERSION de l'app : à augmenter (+1, avec la date) à chaque publication, ici ET dans calculatrice.html.
            Permet de vérifier d'un coup d'œil que le téléphone a bien reçu la dernière version. -->
-      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v71 · 14/12</span></h1>
+      <h1><span class="logo-piece" aria-hidden="true"></span> Mon budget <span class="ver" role="button" tabindex="0" style="cursor:pointer" onclick="go('neuf')" title="Version de l'app — touche pour voir ce qui a changé">v72 · 15/12</span></h1>
       <div class="sub" id="topSub">Chargement…</div>
     </div>
     <div class="spacer"></div>
@@ -4594,6 +4594,7 @@ function apresTxChange(){ if(UI.tab==="verif"||UI.tab==="pointage") render(); el
    Chaque appareil retient la dernière version dont il a vu les nouveautés (localStorage "mb-neuf-vu") : le tableau de bord
    annonce ce qui est sorti depuis. On ouvre la page par cette carte, ou en touchant le numéro de version en haut. */
 const NOUVEAUTES=[
+  [72,"15/12","🕐 Tes heures, sans surprise","Sous Début et Fin, une ligne montre ce qui sera enregistré : le jour, les heures et la durée. Une heure pas claire (12h3, 123) est refusée au lieu d'être devinée, et des minutes pas rondes (12h03) te sont demandées. « J'ai eu une coupure » n'efface plus les heures tapées.","Horaires → 🗓️ Semaine → Ajouter une journée","horaires"],
   [71,"14/12","📊 Mes heures, mois par mois","Fini de descendre : dans Mes heures, une capsule par mois. Touche-la pour voir ce mois seulement, avec ses semaines repliées. Et « Aller à un jour » t'amène droit au jour que tu cherches.","Horaires → 📊 Mes heures","horaires"],
   [71,"14/12","🕐 Widget « Mes heures »","Un nouveau widget pour l'iPhone et le Mac : tes heures de travail du jour (début, fin, total). Le moyen montre aussi les jours suivants, le grand toute la semaine. Il faut d'abord réinstaller l'app, puis l'ajouter à l'écran d'accueil.","Écran d'accueil → Ajouter un widget → Budget",""],
   [70,"09/12","🫴 On va me le rembourser ?","Un achat fait pour ton travail ou pour quelqu'un : à la Saisie d'une dépense, réponds « Oui » et dis par qui. Il est noté dans « On me doit » et ne compte dans aucune enveloppe. Quand on te rembourse, note une Entrée : l'app le reconnaît.","Saisie → ↓ Dépense","saisie"],
@@ -5218,14 +5219,15 @@ function viewHoraires(){
   </div>
   ${planningHTML}
   <div class="card" id="horForm"><h2>${editing?"✏️ Modifier la journée":"➕ Ajouter une journée"}</h2>
-    <div class="field"><label>Date</label>${navigator.maxTouchPoints>0?`<input id="hDate" type="date" value="${e.date||todayISO()}">`
-      :`<input id="hDate" type="text" autocomplete="off" placeholder="ex : 22/11" value="${frDate(e.date||todayISO())}" onkeydown="if(event.key==='Enter')saveHoraire()">`}</div>
+    <div class="field"><label>Date</label>${navigator.maxTouchPoints>0?`<input id="hDate" type="date" value="${e.date||todayISO()}" oninput="horApercu()" onchange="horApercu()">`
+      :`<input id="hDate" type="text" autocomplete="off" placeholder="ex : 22/11" value="${frDate(e.date||todayISO())}" oninput="horApercu()" onkeydown="if(event.key==='Enter')saveHoraire()">`}</div>
     <div class="row2"><div class="field"><label>Début</label>${heureChamp("hDebut",e.debut,"09:00")}</div>
       <div class="field"><label>Fin</label>${heureChamp("hFin",e.fin,"17:00")}</div></div>
+    <div id="hApercu" aria-live="polite" style="font-size:13px;line-height:1.45;margin:-3px 2px 13px">${horApercuHTML(e.date||todayISO(),heureDepart(e.debut,"09:00"),heureDepart(e.fin,"17:00"),e.pause)}</div>
     ${showPause
-      ? `<div class="field"><label>Coupure (min) <span class="muted" style="font-weight:400">— facultatif</span></label><input id="hPause" type="number" min="0" step="5" placeholder="0" value="${e.pause||''}"></div>`
+      ? `<div class="field"><label>Coupure (min) <span class="muted" style="font-weight:400">— facultatif</span></label><input id="hPause" type="number" min="0" step="5" placeholder="0" value="${e.pause||''}" oninput="horApercu()"></div>`
       : `<input id="hPause" type="hidden" value="">
-         <button class="btn ghost sm" onclick="UI.horPause=true;render()" style="margin-bottom:12px">➕ J'ai eu une coupure</button>`}
+         <button class="btn ghost sm" onclick="horBrouillon();UI.horPause=true;render()" style="margin-bottom:12px">➕ J'ai eu une coupure</button>`}
     <div class="field"><label>Note (facultatif)</label><input id="hNote" placeholder="Ex : formation, réunion…" value="${(e.note||'').replace(/"/g,'&quot;')}"></div>
     <label style="display:flex;align-items:center;gap:10px;margin:2px 0 14px;cursor:pointer;font-weight:600">
       <input id="hRempl" type="checkbox" ${e.remplacement?'checked':''} style="width:19px;height:19px;flex:none;accent-color:var(--accent)">
@@ -5238,8 +5240,13 @@ function setHorTab(t){ UI.horTab=t; render(); window.scrollTo(0,0); }
 /* amène le formulaire « journée » à l'écran (il est sous le semainier, dans l'onglet Semaine) */
 function versFormHoraire(){ UI.horTab="semaine"; render();
   const f=document.getElementById("horForm"); if(f) f.scrollIntoView({behavior:"smooth",block:"start"}); }
+/* garde ce qui est déjà tapé dans le formulaire « journée » avant de le redessiner (« J'ai eu une coupure ») : sans ça, les
+   heures tapées s'effaçaient (et revenaient à 09:00 / 17:00 sur le téléphone). Une copie : la journée enregistrée ne bouge pas. */
+function horBrouillon(){ const v=id=>{ const e=document.getElementById(id); return e?e.value:""; }, r=document.getElementById("hRempl");
+  UI.horEdit=Object.assign({},UI.horEdit||{},{date:dateNorm(v("hDate"))||(UI.horEdit&&UI.horEdit.date)||"",debut:v("hDebut"),fin:v("hFin"),note:v("hNote"),remplacement:!!(r&&r.checked)}); }
 /* Sur un appareil sans écran tactile (l'app du Mac surtout), pas de champ « heure » du système : sa roulette fait planter
-   l'app. À la place, un champ tout simple où l'heure se tape (9, 9h30, 930, 17:15…), lue par heureNorm() à l'enregistrement.
+   l'app. À la place, un champ tout simple où l'heure se tape (9, 9h30, 930, 17:15…), lue par heureLecture(), qui refuse ce
+   qui n'est pas clair (12h3, 123) ; la ligne sous les heures (horApercu) montre ce qui sera enregistré pendant la frappe.
    Champ volontairement nu, comme les autres champs de l'app : rien ne touche à la sélection ni au texte pendant la frappe. */
 /* sur un clavier français, la rangée du haut donne & é " ' ( § è ! ç à sans la touche Majuscule : on les lit comme 1 à 0 */
 function chiffresAzerty(v){ const T={"&":"1","é":"2",'"':"3","'":"4","(":"5","§":"6","è":"7","!":"8","ç":"9","à":"0"}; return String(v||"").replace(/[&é"'(§è!çà]/g,c=>T[c]); }
@@ -5285,20 +5292,68 @@ function datesClavier(racine){ if(navigator.maxTouchPoints>0||!racine||!racine.q
 if(!(navigator.maxTouchPoints>0)&&window.MutationObserver){
   new MutationObserver(L=>L.forEach(m=>m.addedNodes.forEach(n=>{ if(n.nodeType===1) datesClavier(n); }))).observe(document.documentElement,{childList:true,subtree:true});
   datesClavier(document.documentElement); }
-function heureNorm(v){ const m=chiffresAzerty(v).trim().toLowerCase().match(/^(\d{1,2})\s*(?:[h:.,\s]\s*(\d{1,2})?|(\d{2}))?$/);
-  if(!m) return ""; const h=+m[1], mn=+(m[2]||m[3]||0); if(h>23||mn>59) return "";
-  return String(h).padStart(2,"0")+":"+String(mn).padStart(2,"0"); }
-function heureChamp(id,val,ex){
-  return navigator.maxTouchPoints>0?`<input id="${id}" type="time" value="${val||ex}">`
-    :`<input id="${id}" type="text" autocomplete="off" placeholder="ex : ${ex.replace(":","h")}" value="${val||""}" onkeydown="if(event.key==='Enter')saveHoraire()">`; }
+/* 🕐 Une heure tapée, lue sans jamais deviner : {h:"HH:MM"} si elle est claire, {err:"pourquoi"} sinon, {} si le champ est vide.
+   Claires : 9 · 09 · 9h · 9h30 · 9:30 · 9.30 · 9 30 · 0930 · 930 · 1230 : les minutes, quand il y en a, ont TOUJOURS 2 chiffres.
+   Refusées, avec la question à se poser : 12h3 (12h30 ou 12h03 ?), 123 (1h23 ou 12h30 ?), 12: (minutes oubliées), 24h, 9h75.
+   Jusqu'en v71, 12h3 était lu 12h03 et 123 1h23, sans rien dire : une semaine pouvait afficher 42h27 au lieu de 42h (14/12/2026). */
+function heureLecture(v){
+  const brut=String(v||"").trim(), s=chiffresAzerty(brut).toLowerCase(); if(!s) return {};
+  const lue=(h,mn)=>h>23?{err:`« ${brut} » : l'heure va de 0 à 23`}:mn>59?{err:`« ${brut} » : 59 minutes au plus`}
+    :{h:String(h).padStart(2,"0")+":"+String(mn).padStart(2,"0")};
+  let m;
+  if((m=s.match(/^(\d{1,2})\s*h?$/))) return lue(+m[1],0);                        /* 9 · 09 · 12h */
+  if((m=s.match(/^(\d{1,2})\s*[h:.,\s]\s*(\d{2})$/))) return lue(+m[1],+m[2]);    /* 9h30 · 12:30 · 12.30 · 12 30 */
+  if((m=s.match(/^(\d{2})(\d{2})$/))) return lue(+m[1],+m[2]);                    /* 1230 · 0930 */
+  if((m=s.match(/^(\d)(\d)(\d)$/))){ const a=m[1], b=m[2], c=m[3], deux=+(b+c)<60;  /* 930 = 9h30, car 93h n'existe pas… */
+    if(+(a+b)>23) return lue(+a,+(b+c));                                           /* …mais 123 : 1h23 ou 12h30 ? */
+    return {err:`« ${brut} » : ${deux?`${a}h${b}${c} ou `:""}${+(a+b)}h${c}0 ? Tape 4 chiffres (${deux?`0${a}${b}${c} ou `:""}${a}${b}${c}0)`}; }
+  if((m=s.match(/^(\d{1,2})\s*[h:.,\s]\s*(\d)$/)))                                /* 12h3 : 12h30 ou 12h03 ? */
+    return {err:`« ${brut} » : ${+m[1]}h${m[2]}0 ou ${+m[1]}h0${m[2]} ? Tape les minutes en 2 chiffres`};
+  if(/^\d{1,2}\s*[:.,]$/.test(s)) return {err:`« ${brut} » : les minutes manquent`};
+  return {err:`« ${brut} » n'est pas une heure (ex : 9h30 ou 1230)`};
+}
+function heureNorm(v){ return heureLecture(v).h||""; }
+/* la valeur de départ d'un champ heure : celle de la journée qu'on modifie ; pour une nouvelle journée, l'exemple sur le
+   téléphone (sa roulette part de là), rien sur l'ordinateur (on tape) */
+function heureDepart(val,ex){ return val||(navigator.maxTouchPoints>0?ex:""); }
+function heureChamp(id,val,ex){ const v=heureDepart(val,ex);
+  return navigator.maxTouchPoints>0?`<input id="${id}" type="time" value="${v}" oninput="horApercu()" onchange="horApercu()">`
+    :`<input id="${id}" type="text" autocomplete="off" placeholder="ex : ${ex.replace(":","h")}" value="${v}" oninput="horApercu()" onkeydown="if(event.key==='Enter')saveHoraire()">`; }
 function heureLue(id){ const e=document.getElementById(id); return e?heureNorm(e.value):""; }
-function saveHoraire(){
-  const date=dateNorm(document.getElementById("hDate").value), debut=heureLue("hDebut"), fin=heureLue("hFin");
-  if(!date||!debut||!fin){toast(date?"Heure de début ou de fin à corriger (ex : 9h30)":"Date à corriger (ex : 22/11)");return;}
-  const eid=(UI.horEdit&&UI.horEdit.id)?UI.horEdit.id:null;
-  const obj={id:eid||uid(),date,debut,fin,pause:parseInt(document.getElementById("hPause").value)||0,note:document.getElementById("hNote").value.trim(),remplacement:!!(document.getElementById("hRempl")&&document.getElementById("hRempl").checked)};
+/* 👀 Ce qui sera enregistré, écrit sous les heures pendant qu'on tape (ou qu'on tourne la roulette du téléphone) : le jour en
+   toutes lettres, les deux heures lues et la durée. Une heure pas claire est signalée ici, AVANT d'enregistrer, et des minutes
+   pas rondes (12h03) aussi. On n'écrit que dans cette ligne et sur la couleur du bord : ni le texte ni la sélection des champs. */
+function horApercuHTML(dateTxt,debutTxt,finTxt,pauseTxt){
+  const iso=dateNorm(dateTxt||""), d=heureLecture(debutTxt), f=heureLecture(finTxt), hh=x=>x.replace(":","h");
+  const err=[String(dateTxt||"").trim()&&!iso?"Date à corriger (ex : 22/11)":"", d.err?"Début "+d.err:"", f.err?"Fin "+f.err:""].filter(Boolean);
+  if(err.length) return `<span style="color:var(--neg)">⚠️ ${err.map(escH).join("<br>⚠️ ")}</span>`;
+  if(!d.h||!f.h) return d.h||f.h?`Début : ${d.h?hh(d.h):"à taper"} · fin : ${f.h?hh(f.h):"à taper"}`:"";
+  const pause=Math.max(0,parseInt(pauseTxt)||0), J=iso?jourNom(iso):"", pasRondes=[d.h,f.h].filter(x=>+x.slice(3)%5);
+  const jour=iso?`<b>${J[0].toUpperCase()+J.slice(1)} ${+iso.slice(8)} ${MOISNOM[+iso.slice(5,7)-1]}${iso.slice(0,4)===todayISO().slice(0,4)?"":" "+iso.slice(0,4)}</b> : `:"";
+  return `${jour}<b>${hh(d.h)} → ${hh(f.h)}</b>${toMin(f.h)<toMin(d.h)?" (fin le lendemain)":""}${pause?` − ${pause} min de coupure`:""} = <b>${fmtH(hoursOf({debut:d.h,fin:f.h,pause}))}</b>`
+    +(pasRondes.length?`<br><span style="color:var(--warn)">⚠️ ${pasRondes.map(hh).join(" et ")} : des minutes pas rondes, vérifie.</span>`:"");
+}
+function horApercu(){ const z=document.getElementById("hApercu"); if(!z) return;
+  const v=id=>{ const e=document.getElementById(id); return e?e.value:""; };
+  z.innerHTML=horApercuHTML(v("hDate"),v("hDebut"),v("hFin"),v("hPause"));
+  ["hDebut","hFin"].forEach(id=>{ const e=document.getElementById(id); if(!e) return; const faux=!!heureLecture(e.value).err;
+    e.style.borderColor=faux?"var(--neg)":""; if(faux) e.setAttribute("aria-invalid","true"); else e.removeAttribute("aria-invalid"); }); }
+async function saveHoraire(){
+  const v=id=>{ const e=document.getElementById(id); return e?e.value:""; };
+  const date=dateNorm(v("hDate")), d=heureLecture(v("hDebut")), f=heureLecture(v("hFin"));
+  const pb=!date?["hDate","Date à corriger (ex : 22/11)"]:!d.h?["hDebut","Début "+(d.err||"à taper (ex : 9h30)")]:!f.h?["hFin","Fin "+(f.err||"à taper (ex : 17h)")]:null;
+  if(pb){ horApercu(); toast(pb[1]); const e=document.getElementById(pb[0]); if(e&&!(navigator.maxTouchPoints>0)) e.focus(); return; }
+  const debut=d.h, fin=f.h, hh=x=>x.replace(":","h"), eid=(UI.horEdit&&UI.horEdit.id)?UI.horEdit.id:null;
+  const obj={id:eid||uid(),date,debut,fin,pause:parseInt(v("hPause"))||0,note:v("hNote").trim(),remplacement:!!(document.getElementById("hRempl")&&document.getElementById("hRempl").checked)};
+  /* des minutes pas rondes (12h03, 20h28…) : souvent une faute de frappe ou une roulette mal arrêtée → on demande d'abord.
+     Le bouton mis en avant (et la touche Entrée) est « Corriger » : un double Entrée ne fait pas passer l'erreur. */
+  const pasRondes=[debut,fin].filter(x=>+x.slice(3)%5);
+  if(pasRondes.length){
+    const r=await demander(`${pasRondes.map(hh).join(" et ")} : des minutes pas rondes\nC'est souvent une faute de frappe (12h03 au lieu de 12h30). Tu corriges ?`,{oui:"Corriger",non:pasRondes.length>1?"Garder ces heures":"Garder "+hh(pasRondes[0])});
+    if(r!==false){ const e=document.getElementById(+debut.slice(3)%5?"hDebut":"hFin"); if(e&&!(navigator.maxTouchPoints>0)) e.focus(); return; } }
   if(eid){ const i=DB.horaires.findIndex(x=>x.id===eid); if(i>=0)DB.horaires[i]=obj; } else DB.horaires.push(obj);
-  UI.horEdit=null; UI.horPause=false; save(); toast(fmtH(hoursOf(obj))+" enregistré ✅"); render();
+  const J=jourNom(date);
+  UI.horEdit=null; UI.horPause=false; save(); toast(`✅ ${J[0].toUpperCase()+J.slice(1)} ${+date.slice(8)}/${date.slice(5,7)} : ${hh(debut)} → ${hh(fin)} = ${fmtH(hoursOf(obj))}`); render();
 }
 function horEdit(id){ UI.horEdit=(DB.horaires||[]).find(x=>x.id===id); UI.horPause=!!(UI.horEdit&&UI.horEdit.pause>0); versFormHoraire(); }
 function delHoraire(id){ const i=(DB.horaires||[]).findIndex(x=>x.id===id); if(i<0)return;
